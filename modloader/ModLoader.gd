@@ -11,6 +11,8 @@ var _modZipFiles = []
 var _file_hashes = {}
 var _manifest_cache := {}
 var _manifest_dirty := false
+var _file_hash_stat_cache := {}
+var _hash_stat_dirty := false
 var active_mods = []
 var inactive_mods = []
 var all_mods = []
@@ -298,6 +300,12 @@ func _clear_import_packs():
 # instead of accessing a null result and crashing.
 func _load_manifest_cache() -> void:
 	var file = File.new()
+	if file.file_exists("user://mod_hash_cache.json"):
+		if file.open("user://mod_hash_cache.json", File.READ) == OK:
+			var hashes = _parse_json_dict(file.get_as_text())
+			file.close()
+			if hashes != null:
+				_file_hash_stat_cache = hashes
 	if not file.file_exists("user://mod_manifest_cache.json"):
 		return
 	if file.open("user://mod_manifest_cache.json", File.READ) != OK:
@@ -309,6 +317,12 @@ func _load_manifest_cache() -> void:
 
 
 func _save_manifest_cache() -> void:
+	if _hash_stat_dirty:
+		_hash_stat_dirty = false
+		var hash_file = File.new()
+		if hash_file.open("user://mod_hash_cache.json", File.WRITE) == OK:
+			hash_file.store_string(JSON.print(_file_hash_stat_cache))
+			hash_file.close()
 	var pruned := false
 	for path in _manifest_cache.keys():
 		if not (path in _modZipFiles):
@@ -467,7 +481,7 @@ func _init_mods_async():
 					if modInfo[2].requires == [""]:
 						modInfo[0] = ResourceLoader.load(modInfo[0])
 						if modInfo[2].overwrites:
-							mods_w_overwrites.append({"subfolder":modSubFolder, "priority": metaRes[1].priority})
+							mods_w_overwrites.append({"subfolder":modSubFolder, "priority": metaRes[1].priority, "hash": modHash})
 						active_mods.append(modInfo)
 					elif modInfo[2].requires != [""]:
 						_dependencyCheck(modInfo, true, modSubFolder)
@@ -505,17 +519,67 @@ func _init_mods_async():
 	yield(get_tree(), "idle_frame")
 	mods_w_overwrites.sort_custom(self, "_compareOverwritePriority")
 	var doesExist = Directory.new()
+	var overwrite_hashes = []
+	for item in mods_w_overwrites:
+		if typeof(item) == TYPE_DICTIONARY and item.get("hash", "") != "":
+			overwrite_hashes.append(str(item.subfolder) + ":" + str(item.hash))
+	overwrite_hashes.sort()
+	var overwrite_sig = str(Global.VERSION) + "::" + PoolStringArray(overwrite_hashes).join("|")
+	var base_scene_hashes = {}
 	for item in mods_w_overwrites:
 		if _abort_requested:
 			break
-		if not doesExist.dir_exists("res://" + str(item.subfolder) + "/Overwrites"):
+		if not _dir_accessible("res://" + str(item.subfolder) + "/Overwrites"):
 			continue
+		var mod_hash = item.get("hash", "") if typeof(item) == TYPE_DICTIONARY else ""
 		for character in Global.name_paths:
 			if _abort_requested:
 				break
 			if doesExist.file_exists(Global.name_paths.get(character)):
-				_overwriteCharacterTexs(item.subfolder, character)
+				if mod_hash != "" and _load_overwrite_cache(overwrite_sig, mod_hash, character, base_scene_hashes):
+					continue
+				var packed = _overwriteCharacterTexs(item.subfolder, character)
+				if mod_hash != "" and packed != null:
+					_save_overwrite_cache(overwrite_sig, mod_hash, character, packed, base_scene_hashes)
 			yield(get_tree(), "idle_frame")
+
+
+func _base_scene_hash(char_name: String, hashes: Dictionary) -> String:
+	var path = Global.name_paths.get(char_name, "")
+	if path == "":
+		return ""
+	if !hashes.has(path):
+		var md5 = File.new().get_md5(path)
+		hashes[path] = md5 if md5 != "" else "none"
+	return hashes[path]
+
+
+func _overwrite_cache_path(sig: String, mod_hash: String, char_name: String, base_hash: String) -> String:
+	return "user://char_cache/overwrite_" + sig.md5_text() + "_" + mod_hash + "_" + base_hash + "_" + char_name + ".res"
+
+
+func _load_overwrite_cache(sig: String, mod_hash: String, char_name: String, base_scene_hashes: Dictionary) -> bool:
+	var target_path = Global.name_paths.get(char_name)
+	var cache_path = _overwrite_cache_path(sig, mod_hash, char_name, _base_scene_hash(char_name, base_scene_hashes))
+	if not File.new().file_exists(cache_path):
+		return false
+	var scene = ResourceLoader.load(cache_path)
+	if scene == null or not (scene is PackedScene):
+		return false
+	if ResourceLoader.has_cached(target_path):
+		var previous = load(target_path)
+		if previous != null and previous != scene:
+			previous.resource_path = ""
+	scene.take_over_path(target_path)
+	_savedObjects.append(scene)
+	return true
+
+
+func _save_overwrite_cache(sig: String, mod_hash: String, char_name: String, scene, base_scene_hashes: Dictionary) -> int:
+	if scene == null or not (scene is PackedScene):
+		return -1
+	Directory.new().make_dir("user://char_cache")
+	return ResourceSaver.save(_overwrite_cache_path(sig, mod_hash, char_name, _base_scene_hash(char_name, base_scene_hashes)), scene)
 
 
 func _compareOverwritePriority(a, b) -> bool:
@@ -555,7 +619,7 @@ func _dependencyCheck(modInfo, first, modSubFolder):
 			mods_w_missing_depend[modInfo[2].friendly_name] = missing_dependices
 	else:
 		if modInfo[2].overwrites:
-			mods_w_overwrites.append(modSubFolder)
+			mods_w_overwrites.append({"subfolder":modSubFolder, "priority": modInfo[2].priority, "hash": modInfo[1]})
 			return
 
 		modInfo[0] = ResourceLoader.load(modInfo[0])
@@ -654,23 +718,26 @@ func saveScene(modifiedScene, scenePath:String):
 			previous.resource_path = ""
 	packed_scene.take_over_path(scenePath)
 	_savedObjects.append(packed_scene)
+	return packed_scene
 
 func _getTexsFromSheet(spritePath, columns, rows):
 	pass
 
 
-func _overwriteCharacterTexs(modFolderName, charName): #Base Asset replacement support
+func _dir_accessible(path: String) -> bool:
 	var dir = Directory.new()
+	return dir.open(path) == OK
+
+
+func _overwriteCharacterTexs(modFolderName, charName): #Base Asset replacement support
 	var root = "res://" + modFolderName + "/Overwrites/" + charName
-	if not dir.dir_exists(root):
-		return
 	#Load all custom user overwrites
-	var charImages = _get_all_files(root, "png") if dir.dir_exists(root) else []
-	var mediaSounds = _get_all_files(root + "/Sounds/BaseSounds", "wav") if dir.dir_exists(root + "/Sounds/BaseSounds") else []
-	var mediaStateSounds = _get_all_files(root + "/Sounds/StateSounds", "wav") if dir.dir_exists(root + "/Sounds/StateSounds") else []
-	var charActionImages = _get_all_files(root + "/Buttons", "png") if dir.dir_exists(root + "/Buttons") else []
+	var charImages = _get_all_files(root, "png") if _dir_accessible(root) else []
+	var mediaSounds = _get_all_files(root + "/Sounds/BaseSounds", "wav") if _dir_accessible(root + "/Sounds/BaseSounds") else []
+	var mediaStateSounds = _get_all_files(root + "/Sounds/StateSounds", "wav") if _dir_accessible(root + "/Sounds/StateSounds") else []
+	var charActionImages = _get_all_files(root + "/Buttons", "png") if _dir_accessible(root + "/Buttons") else []
 	if charImages.empty() and mediaSounds.empty() and mediaStateSounds.empty() and charActionImages.empty():
-		return
+		return null
 	mediaSounds.sort() #Sorts the array alphabetically
 	mediaStateSounds.sort()
 
@@ -761,8 +828,9 @@ func _overwriteCharacterTexs(modFolderName, charName): #Base Asset replacement s
 					state.button_texture = newButtonTex
 
 	#Save out the scene
-	saveScene(instCharTS, Global.name_paths.get(charName))
+	var packed = saveScene(instCharTS, Global.name_paths.get(charName))
 	instCharTS.queue_free()
+	return packed
 
 
 func _get_all_files(path: String, file_ext := "", files := [], full_path := true): #https://gist.github.com/hiulit/772b8784436898fd7f942750ad99e33e
@@ -806,13 +874,33 @@ func loadSound(soundPath): # Just moved it over here so that it can be used by o
 	return stream
 
 
+func _hash_stat_key(path) -> String:
+	var mtime = 0
+	var size = 0
+	var dir = Directory.new()
+	mtime = File.new().get_modified_time(path)
+	if dir.file_exists(path):
+		var f = File.new()
+		if f.open(path, File.READ) == OK:
+			size = f.get_len()
+			f.close()
+	return str(path) + "|" + str(mtime) + "|" + str(size)
+
+
 func _hash_file(path):
 	if _file_hashes.has(path):
 		return _file_hashes[path]
+	var stat_key = _hash_stat_key(path)
+	if _file_hash_stat_cache.has(stat_key):
+		var cached = _file_hash_stat_cache[stat_key]
+		_file_hashes[path] = cached
+		return cached
 	var file = File.new()
 	var modZIPHash = file.get_md5(path)
 	file.close()
 	_file_hashes[path] = modZIPHash
+	_file_hash_stat_cache[stat_key] = modZIPHash
+	_hash_stat_dirty = true
 	return modZIPHash
 
 func _readMetadata(mdFSPath):
