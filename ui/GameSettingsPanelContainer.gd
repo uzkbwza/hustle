@@ -7,6 +7,7 @@ var init = false
 
 var loaded_formats = []
 var selected_format = ""
+var _received_settings := {}
 # Snapshotted at the very top of _ready, before any code or signals can mutate
 # the panel's nodes. Picking "default" in the dropdown re-applies these scene
 # values regardless of what's on disk — saving over default.gameformat doesn't
@@ -187,6 +188,8 @@ func _on_received_match_settings(settings, force=false):
 			return
 		if !init:
 			update_lobby_data()
+	if settings is Dictionary:
+		_received_settings = settings.duplicate()
 	load_settings(settings)
 
 func _on_relay_match_settings_received(settings):
@@ -313,7 +316,7 @@ func init(singleplayer=true):
 	# and hide it so update_menu hides the per-mode param rows for free.
 	if singleplayer:
 		$"%TimerMode".selected = TIMER_MODES.find("none")
-	else:
+	elif _received_settings.empty():
 		$"%TimerMode".selected = TIMER_MODES.find("default")
 	$"%TimerModeContainer".visible = !singleplayer
 	if !steam:
@@ -329,6 +332,8 @@ func init(singleplayer=true):
 	if singleplayer:
 		update_singleplayer()
 	else:
+		if !_received_settings.empty():
+			load_settings(_received_settings)
 		update_multiplayer()
 	update_menu()
 	if !steam and init and !singleplayer and Network.multiplayer_active:

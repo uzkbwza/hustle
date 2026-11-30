@@ -27,8 +27,12 @@ func _on_screen_resized():
 	var current_aspect = win_size.x / win_size.y
 	if current_aspect > target_aspect:
 		size = Vector2(Global.RESOLUTION.y * current_aspect, Global.RESOLUTION.y)
+		$BorderArt.rect_position = Vector2.ZERO
+		$BorderArt.rect_size = size
 	else:
 		size = Vector2(Global.RESOLUTION.x, Global.RESOLUTION.x * (1/current_aspect))
+		$BorderArt.rect_position = Vector2(0, (size.y - Global.RESOLUTION.y) / 2)
+		$BorderArt.rect_size = Vector2(Global.RESOLUTION.x, Global.RESOLUTION.y)
 	VisualServer.viewport_set_size(get_viewport_rid(), size.x, size.y)
 	VisualServer.viewport_attach_to_screen(get_viewport_rid(), Rect2(Vector2.ZERO, win_size))
 	VisualServer.black_bars_set_margins(0, 0, 0, 0)
