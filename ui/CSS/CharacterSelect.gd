@@ -551,8 +551,7 @@ func _on_button_pressed(button):
 	if (isCustomChar(button.name)):
 		loadingText = "Loading " + getCharName(button.name) + " scene..."
 		loadingLabel_start()
-		loadThread = Thread.new()
-		loadThread.start(self, "async_loadButtonChar", button)
+		start_char_load(name_to_index[button.name], false, button)
 	else:
 		buffer_select(button)
 
@@ -572,9 +571,15 @@ func _on_swiped_back():
 func quit():
 	if not visible: return
 	_hide_chat()
+	var was_online = Network.multiplayer_active
+	var return_direct = Network.direct_connect
 	if Network.multiplayer_active:
+		if !Network.steam and !Network.direct_connect:
+			Network.leave_match()
 		Network.stop_multiplayer()
-#	if SteamLobby.LOBBY_ID != 0:
+	if was_online and !Network.steam:
+		Global.return_to_multiplayer = true
+		Global.return_to_multiplayer_direct = return_direct
 	SteamLobby.quit_match()
 	Global.reload()
 
@@ -870,142 +875,87 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 	
 	loadingText = "Loading " + getCharName(displayName) + " scene..."
 
-	# loading the scene. if there's missing files, the scene isn't loaded and a list shows up on screen
-	# the scene is edited, the node name gets updated
-	var char_scene
-	if (miss == []):
-		var _textures = _preload_textures(_charPath, curModFolder) # keeps them alive until the scene has them
-		var packed = load(_charPath)
-		char_scene = packed.instance() if packed else null
-		if char_scene == null:
-			# Validation passed but instance still failed — treat as broken.
-			miss = ["scene at " + _charPath + " failed to instance"]
-			errorMessage[curFighter] = "ERROR - scene failed to load:\n" + _charPath
-		else:
-			char_scene.name = curFighter
-	else:
+	if (miss != []):
 		errorMessage[curFighter] = "ERROR - these files are missing:"
 		for f in miss:
 			errorMessage[curFighter] += "\n" + f
-
-	if miss == []:
-		ModLoader.saveScene(char_scene, _charPath)
-		char_scene.queue_free()
-
-	# update the button's character scene
-	bttContainer.get_node(curFighter).character_scene = load(_charPath)
-	
-	if (miss != []):
 		loadingLabel_stop()
 		return miss
 
-	loadedChars.append(curFighter)
-	Global.name_paths[curFighter] = _charPath
+	_loaded_char_packed = load(_charPath)
+	_loaded_char_path = _charPath
+	if _loaded_char_packed == null:
+		errorMessage[curFighter] = "ERROR - scene failed to load:\n" + _charPath
+		loadingLabel_stop()
+		return [_charPath]
+	return []
 
-	return miss
+
+var _loaded_char_packed = null
+var _loaded_char_path = ""
+var _load_queue = []
+var _load_worker_done = true
+var _load_finishes_pending = 0
+
+func start_char_load(index, hideName = false, button = null):
+	_load_queue.append([index, hideName, button])
+	if loadThread != null and loadThread.is_active():
+		if not _load_worker_done:
+			return
+		loadThread.wait_to_finish()
+	_load_worker_done = false
+	loadThread = Thread.new()
+	loadThread.start(self, "_load_queue_worker", null)
+
+func loads_settled():
+	return _load_queue.size() == 0 and _load_worker_done and _load_finishes_pending == 0
+
+func _load_queue_worker(_unused):
+	while true:
+		if _load_queue.size() == 0:
+			_loaded_char_packed = null
+			_load_worker_done = true
+			if _load_queue.size() == 0:
+				return
+			_load_worker_done = false
+		var job = _load_queue.pop_front()
+		var miss = loadListChar(job[0], job[1])
+		_load_finishes_pending += 1
+		call_deferred("_finish_char_load", job[2], miss, _loaded_char_packed, _loaded_char_path, curFighter)
+
+func _finish_char_load(button, miss, packed, char_path, fighter):
+	if button != null:
+		_on_button_mouse_entered(button)
+	_update_import_warning()
+	if miss == []:
+		_instance_loaded_char(packed, char_path, fighter)
+		if button != null:
+			buffer_select(button)
+			loadingText = getCharName(button.name) + " Loaded"
+	loadingLabel_vanish()
+	currentlyLoading = false
+	_load_finishes_pending -= 1
+
+func _instance_loaded_char(packed, char_path, fighter):
+	if packed == null or char_path == "" or fighter in loadedChars:
+		return
+	var char_scene = packed.instance()
+	char_scene.name = fighter
+	ModLoader.saveScene(char_scene, char_path)
+	char_scene.queue_free()
+
+	# update the button's character scene
+	bttContainer.get_node(fighter).character_scene = load(char_path)
+
+	loadedChars.append(fighter)
+	Global.name_paths[fighter] = char_path
 
 
-# Decodes the textures this character's scene uses on every core
-# (native/gdzip) and puts them in the resource cache, so the load() of the
-# scene right after finds them ready instead of Godot decoding them one by
-# one. Gives the same pixels; textures the native side can't do exactly like
-# Godot are left alone and load the normal way. Returns the textures, which
-# the caller has to keep until the scene is loaded (the resource cache
-# doesn't keep anything alive by itself).
-# decoded size per batch, to cap memory use (phones have a lot less of it)
-const TEXTURE_BATCH_BYTES = 256 * 1024 * 1024
-const TEXTURE_BATCH_BYTES_MOBILE = 64 * 1024 * 1024
-# decoding threads. Past ~8 it stops getting faster (memory bound), and one
-# core is always left for the game itself so the UI doesn't hitch. Phones get
-# fewer: half their cores are slow ones and they throttle when hot.
-const TEXTURE_THREADS = 8
-const TEXTURE_THREADS_MOBILE = 4
 const IMPORT_THREADS = 6
 const IMPORT_THREADS_MOBILE = 3
 
 # preload, not load(), so exports that only include used resources keep these
-const TextureDecoder = preload("res://bin/GDTextureDecoder.gdns")
 const AudioImport = preload("res://modloader/AudioImport.gd")
-
-func _preload_textures(scene_path, mod_folder):
-	var decoder = TextureDecoder.new()
-	if decoder == null:
-		return []
-
-	# every png the scene uses, through its sub-scenes and resources
-	var pngs = []
-	var seen = {scene_path: true}
-	var todo = [scene_path]
-	while !todo.empty():
-		for dep in ResourceLoader.get_dependencies(todo.pop_back()):
-			dep = dep.split("::")[0]
-			if seen.has(dep):
-				continue
-			seen[dep] = true
-			if dep.get_extension() == "png":
-				if dep.begins_with(mod_folder + "/") and !ResourceLoader.has_cached(dep):
-					pngs.append(dep)
-			elif dep.get_extension() in ["tscn", "tres", "scn", "res"]:
-				todo.append(dep)
-
-	var max_batch = TEXTURE_BATCH_BYTES_MOBILE if Global.is_mobile_device else TEXTURE_BATCH_BYTES
-	var threads = int(clamp(OS.get_processor_count() - 1, 1, TEXTURE_THREADS_MOBILE if Global.is_mobile_device else TEXTURE_THREADS))
-	var textures = []
-	var batch = [] # [png path, .stex contents]
-	var batch_bytes = 0
-	for png in pngs:
-		var stex_path = ""
-		if _import_index != null:
-			stex_path = _import_index.get(png + ".import", "")
-		else:
-			var import_file = ConfigFile.new()
-			if import_file.load(png + ".import") != OK:
-				continue
-			stex_path = import_file.get_value("remap", "path", "")
-		if typeof(stex_path) != TYPE_STRING:
-			continue
-		var f = File.new()
-		if stex_path == "" or f.open(stex_path, File.READ) != OK:
-			continue
-		# only read the whole file if the header says it's one image the
-		# native side can take: png or webp inside, one mipmap, no size override
-		var header = f.get_buffer(32)
-		var data_format = header[16] | header[17] << 8 | header[18] << 16 | header[19] << 24 if header.size() == 32 else 0
-		var mipmaps = header[20] | header[21] << 8 | header[22] << 16 | header[23] << 24 if header.size() == 32 else 0
-		if (data_format & (3 << 20)) == 0 or mipmaps != 1 or header[6] | header[7] | header[10] | header[11] != 0:
-			f.close()
-			continue
-		f.seek(0)
-		var stex = f.get_buffer(f.get_len())
-		f.close()
-		batch.append([png, stex])
-		# width and height from the .stex header
-		batch_bytes += (stex[4] | stex[5] << 8) * (stex[8] | stex[9] << 8) * 4
-		if batch_bytes >= max_batch:
-			_decode_texture_batch(decoder, batch, textures, threads)
-			batch = []
-			batch_bytes = 0
-	_decode_texture_batch(decoder, batch, textures, threads)
-	return textures
-
-func _decode_texture_batch(decoder, batch, textures, threads):
-	if batch.empty():
-		return
-	var files = []
-	for entry in batch:
-		files.append(entry[1])
-	var decoded = decoder.decode_stex(files, threads)
-	for i in decoded.size():
-		var d = decoded[i]
-		if d == null:
-			continue
-		var image = Image.new()
-		image.create_from_data(d[0], d[1], false, d[2], d[3])
-		var texture = ImageTexture.new()
-		texture.create_from_image(image, d[4])
-		texture.take_over_path(batch[i][0])
-		textures.append(texture)
-
 
 ## Button functions ##
 
@@ -1027,17 +977,6 @@ func updateButtonHeight(_divisions):
 	pass
 
 
-
-func async_loadButtonChar(button):
-	var miss = loadListChar(name_to_index[button.name])
-	_on_button_mouse_entered(button)
-	_update_import_warning()
-
-	if (miss == []):
-		buffer_select(button)
-	loadingText = getCharName(button.name) + " Loaded"
-	loadingLabel_vanish()
-	currentlyLoading = false
 
 func _update_import_warning():
 	if !importWarningLabel:
@@ -1213,7 +1152,9 @@ func net_async_loadOtherChar():
 	for c in selected_characters.values():
 		if (c != null):
 			if (isCustomChar(c.name)):
-				loadListChar(name_to_index[c.name], true)
+				var miss = loadListChar(name_to_index[c.name], true)
+				_load_finishes_pending += 1
+				call_deferred("_finish_char_load", null, miss, _loaded_char_packed, _loaded_char_path, curFighter)
 				loadingText = "Character Loaded"
 				loadingLabel_vanish()
 				currentlyLoading = false
@@ -1283,7 +1224,10 @@ func net_loadReplayChars(_replayChars):
 			continue
 		var index = char_index_for(char_name)
 		if index != null:
-			loadListChar(index)
+			start_char_load(index)
+	while not loads_settled():
+		yield(get_tree(), "idle_frame")
+	yield(get_tree(), "idle_frame")
 
 func net_isCharacterAvailable(_charName):
 	var custom = isCustomChar(_charName)
@@ -1531,9 +1475,6 @@ func save_oggstr(og_file, dest_file):
 	f.close()
 	
 
-# resolves a portrait stored as a sub-resource (AnimatedTexture/AtlasTexture)
-# to the first ExtResource it points at, so mods that animate their portrait
-# still get an idle frame on the character button
 func _portrait_path_from_subresource(content, sub_id):
 	var marker = "id=" + str(sub_id) + "]"
 	var at = 0
@@ -1867,12 +1808,6 @@ func _createImportFiles(folder, _charName, _charPath): # returns an array of mis
 	if (modName in charPackages.keys()):
 		loadingText = "Loading Cached Package"
 		ProjectSettings.load_resource_pack(charPackages[modName])
-		# Run the same lightweight validation checks fresh import does so we
-		# can surface broken imports as a warning. Avoid instancing the scene
-		# here — instance() is not thread-safe in Godot 3 and this function
-		# runs on the character-load worker thread, so an extra instance/free
-		# pair was a likely source of intermittent crashes. The null-guard in
-		# loadListChar still protects against a genuinely-broken cache.
 		var soft_issues = []
 		var index = _read_import_index(charPackages[modName])
 		if index == null: # a cache from before there was an index
