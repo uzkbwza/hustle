@@ -350,8 +350,6 @@ func exit_match_from_button():
 	else:
 		quit_match()
 	Network.stop_multiplayer()
-	return_to_lobby_list = true
-	leave_Lobby()
 	Global.reload()
 
 func has_supporter_pack(steam_id):

@@ -1532,16 +1532,20 @@ func _load_replay_from_button(path):
 	emit_signal("loaded_replay", match_data)
 
 func _show_replay_challenge_source():
-	if !Network.steam and get_node_or_null("%Lobby") != null:
-		$"%Lobby".show()
+	if !Network.steam and Network.direct_connect and get_node_or_null("%DirectConnectLobby") != null:
+		$"%DirectConnectLobby".visible = true
+	elif !Network.steam and get_node_or_null("%Lobby") != null:
+		$"%Lobby".visible = true
 	else:
-		$"%SteamLobby".show()
+		$"%SteamLobby".visible = true
 
 func _hide_replay_challenge_source():
-	if !Network.steam and get_node_or_null("%Lobby") != null:
-		$"%Lobby".hide()
+	if !Network.steam and Network.direct_connect and get_node_or_null("%DirectConnectLobby") != null:
+		$"%DirectConnectLobby".visible = false
+	elif !Network.steam and get_node_or_null("%Lobby") != null:
+		$"%Lobby".visible = false
 	else:
-		$"%SteamLobby".hide()
+		$"%SteamLobby".visible = false
 
 func _on_replay_cancel_pressed():
 	if replay_picker_for_challenge:
@@ -1606,16 +1610,22 @@ func reset_ui():
 func _on_quit_button_pressed():
 	if will_forfeit():
 		_on_forfeit_button_pressed()
-	else:
-		if can_quit():
-			if !Network.steam:
-				var online = (Network.multiplayer_active or Network.relay_spectating) and !ReplayManager.playback
-				Global.return_to_multiplayer = online
+		if Network.steam:
+			return
+	if can_quit():
+		if !Network.steam:
+			var online = Network.multiplayer_active or Network.relay_spectating or Network.relay_room_code != "" or Network.lan_room_active or Global.return_to_multiplayer
+			if !Global.return_to_multiplayer:
 				Global.return_to_multiplayer_direct = online and Network.direct_connect
+			Global.return_to_multiplayer = online
+			var kept_room = false
+			if online:
+				kept_room = Network.leave_match_keep_room()
+			if !online or !kept_room:
 				Network.stop_multiplayer()
-				Global.reload()
-			else:
-				SteamLobby.exit_match_from_button()
+			Global.reload()
+		else:
+			SteamLobby.exit_match_from_button()
 
 
 
@@ -1718,7 +1728,7 @@ func id_to_action_buttons(player_id):
 	else:
 		return $"%P2ActionButtons"
 
-func init(game):
+func init(game, keep_clock=false):
 	forfeit_pressed = false
 	if !ReplayManager.playback:
 		$PostGameButtons.hide()
@@ -1728,7 +1738,7 @@ func init(game):
 	if Network.multiplayer_active or SteamLobby.SPECTATING or Network.relay_spectating:
 		game.connect("playback_requested", self, "_on_game_playback_requested")
 		$"%ChatWindow".show()
-	game_started = false
+	game_started = keep_clock
 	timer_mode = game.match_data.get("timer_mode", "default")
 	# Show timer UI only when there's actually a timer running. "none" hides
 	# the labels entirely so the screen stays clean for untimed matches.

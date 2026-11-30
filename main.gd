@@ -91,7 +91,7 @@ func _ready():
 	$"%GameUI".hide()
 	$"%MainMenu".show()
 	ReplayManager.play_full = false
-	if Network.multiplayer_active:
+	if Network.multiplayer_active and !(Global.return_to_multiplayer and (Network.relay_room_code != "" or Network.lan_room_active)):
 		Network.stop_multiplayer()
 	Network.connect("player_disconnected", self, "_on_player_disconnected")
 	$"%FreezeOnMyTurn".set_pressed_no_signal(Global.freeze_ghost_prediction)
@@ -152,12 +152,18 @@ func _ready():
 
 	ModLoader.mark_launch_clean()
 
-	if Global.return_to_multiplayer:
+	if Network.pending_start and Network.multiplayer_active:
+		Network.pending_start = false
+		Global.return_to_multiplayer = false
+		call_deferred("_on_game_started", false)
+	elif Global.return_to_multiplayer:
 		Global.return_to_multiplayer = false
 		if Global.return_to_multiplayer_direct:
 			ui_layer.open_direct_lobbies()
 		else:
 			ui_layer.open_relay_lobbies()
+
+	Global.reloading = false
 
 func _delete_char_cache(btt):
 	var dir = Directory.new()
@@ -194,9 +200,18 @@ func _on_player_disconnected():
 	ui_layer._on_opponent_disconnected()
 	
 	if !is_instance_valid(game):
+		var css = ui_layer.get_node_or_null("%CharacterSelect")
+		if !Network.steam and css != null and css.visible:
+			Global.return_to_multiplayer = true
+			Global.return_to_multiplayer_direct = Network.direct_connect
 		Global.reload()
 
 func _on_game_started(singleplayer):
+	if !singleplayer and !Network.steam and (!Global.mods_loaded or Global.reloading):
+		Network.pending_start = true
+		return
+	Network.pending_start = false
+	Global.return_to_multiplayer = false
 	ui_layer.reset_ui()
 	if is_instance_valid(game):
 		game.free()
@@ -226,7 +241,7 @@ func _on_ghost_wait_timer_timeout():
 func _on_loaded_replay(match_data):
 #	match_data["replay"] = true
 #	_on_match_ready(match_data)
-	_Global.css_instance.net_loadReplayChars([match_data.selected_characters[1]["name"], match_data.selected_characters[2]["name"], match_data])
+	yield(_Global.css_instance.net_loadReplayChars([match_data.selected_characters[1]["name"], match_data.selected_characters[2]["name"], match_data]), "completed")
 	match_data["replay"] = true
 	_on_match_ready(match_data)
 
@@ -255,7 +270,7 @@ func _on_received_spectator_match_data(data):
 	var spectate_cancel = $"%SteamLobby".get_node_or_null("LoadingSpectatorRect/SpectateCancelButton")
 	if spectate_cancel:
 		spectate_cancel.hide()
-	_Global.css_instance.net_loadReplayChars([data.selected_characters[1]["name"], data.selected_characters[2]["name"], data])
+	yield(_Global.css_instance.net_loadReplayChars([data.selected_characters[1]["name"], data.selected_characters[2]["name"], data]), "completed")
 	data["spectating"] = true
 	_on_match_ready(data)
 
@@ -322,7 +337,10 @@ func _load_replay_chars_and_wait(match_data):
 		yield(get_tree(), "idle_frame")
 		var idx = css.char_index_for(char_name)
 		if idx != null:
-			css.loadListChar(idx, !is_mine)
+			css.start_char_load(idx, !is_mine)
+			while not css.loads_settled():
+				yield(get_tree(), "idle_frame")
+			yield(get_tree(), "idle_frame")
 		yield(get_tree(), "idle_frame")
 	# Spectators have no opponent to handshake with — signal_replay_mods_loaded
 	# returns early when OPPONENT_ID == 0, so the wait loop would hang forever.
@@ -687,7 +705,7 @@ func setup_game_deferred(singleplayer, data):
 				ui_layer.set_turn_time(data.turn_time, timer_mode == "chess")
 		else:
 			ui_layer.start_timers()
-	ui_layer.init(game)
+	ui_layer.init(game, Network.undo)
 	if data.has("replay_challenge") and data.replay_challenge and data.get("restore_timers") and data.has("chess_timer_state"):
 		ui_layer.restore_chess_timer_state(data.chess_timer_state)
 	hud_layer.init(game)
@@ -714,6 +732,9 @@ func setup_game_deferred(singleplayer, data):
 	$"%P2InfoContainer".move_child(p2_info_scene, 0)
 	ui_layer.p1_info_scene = p1_info_scene
 	ui_layer.p2_info_scene = p2_info_scene
+	if !singleplayer and !Network.steam and Network.multiplayer_active and !Network.relay_spectating:
+		Network.clear_ready()
+		Network.notify_match_live()
 
 func _on_ghost_button_toggled(toggled):
 	if toggled:
@@ -830,9 +851,11 @@ func _start_ghost():
 	if !$"%GhostWaitTimer".is_stopped():
 		yield($"%GhostWaitTimer", "timeout")
 		return
+	var can_restart = is_instance_valid(game) and is_instance_valid(ghost_game) and not ReplayManager.playback and $"%GhostButton".pressed and game.prediction_enabled and _ghost_rebuild_sig() == _ghost_built_sig and _ghost_built_tick == game.current_tick
 	stop_ghost()
 	for child in $"%GhostViewport".get_children():
-		child.queue_free()
+		if not can_restart:
+			child.queue_free()
 	afterimages = []
 	$"%AfterImage1".texture = null
 	$"%AfterImage2".texture = null
@@ -844,6 +867,20 @@ func _start_ghost():
 		return
 	if !game.prediction_enabled:
 		return
+	if can_restart:
+		ghost_game.reset_ghost()
+		game.ghost_game = ghost_game
+		ghost_game.get_player(1).queued_action = p1_ghost_action
+		ghost_game.get_player(1).queued_data = p1_ghost_data
+		ghost_game.get_player(1).queued_extra = p1_ghost_extra
+		ghost_game.get_player(2).queued_action = p2_ghost_action
+		ghost_game.get_player(2).queued_data = p2_ghost_data
+		ghost_game.get_player(2).queued_extra = p2_ghost_extra
+		_ghost_built_sig = _ghost_rebuild_sig()
+		_ghost_built_tick = game.current_tick
+		call_deferred("_ghost_copy_in", ghost_game)
+		call_deferred("fix_ghost_objects", ghost_game)
+		return
 #
 	ghost_game = preload("res://Game.tscn").instance()
 	ghost_game.is_ghost = true
@@ -854,7 +891,7 @@ func _start_ghost():
 	ghost_game.connect("ghost_my_turn", self, "ghost_my_turn", [], CONNECT_DEFERRED)
 	ghost_game.ghost_speed = $"%GhostSpeed".get_speed()
 	ghost_game.ghost_freeze = $"%FreezeOnMyTurn".pressed
-	game.call_deferred("copy_to", ghost_game)
+	call_deferred("_ghost_copy_in", ghost_game)
 	game.ghost_game = ghost_game
 	var p1 = ghost_game.get_player(1)
 	var p2 = ghost_game.get_player(2)
@@ -868,6 +905,8 @@ func _start_ghost():
 	p2.queued_data = p2_ghost_data
 	p2.queued_extra = p2_ghost_extra
 	p2.is_ghost = true
+	_ghost_built_sig = _ghost_rebuild_sig()
+	_ghost_built_tick = game.current_tick
 	call_deferred("fix_ghost_objects", ghost_game)
 
 
@@ -896,12 +935,28 @@ func ghost_finished():
 #	yield(get_tree(), "idle_frame")
 	start_ghost()
 
+var _ghost_built_sig = null
+var _ghost_built_tick = -1
+
+func _ghost_rebuild_sig():
+	return [p1_ghost_action, str(p1_ghost_data), str(p1_ghost_extra), p2_ghost_action, str(p2_ghost_data), str(p2_ghost_extra), $"%GhostSpeed".get_speed(), $"%FreezeOnMyTurn".pressed]
+
 func fix_ghost_objects(ghost_game_):
+	if !is_instance_valid(ghost_game_):
+		return
 	for obj_name in ghost_game_.objs_map:
 		var object = ghost_game_.objs_map[obj_name]
-		if object:
+		if is_instance_valid(object):
 			object.is_ghost = true
+
+func _ghost_copy_in(ghost_game_):
+	if !is_instance_valid(game) or !is_instance_valid(ghost_game_) or ghost_game != ghost_game_:
+		return
+	game.copy_to(ghost_game_)
+
 func stop_ghost():
+	_ghost_built_sig = null
+	_ghost_built_tick = -1
 	if is_instance_valid(game):
 		game.ghost_game = null
 	for child in $"%GhostViewport".get_children():

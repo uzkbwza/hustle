@@ -51,7 +51,11 @@ var lan_room_active = false
 var lan_room_name = ""
 var lan_room_address = ""
 var lan_room_port = 0
+var _last_lan_room_name = ""
+var _last_lan_room_address = ""
+var _last_lan_room_port = 0
 var charloader_enabled = true
+var pending_start = false
 var ids_synced = false
 var turn_synced = false
 var send_ready = false
@@ -77,6 +81,10 @@ var relay_replay_challenger_side = 0
 var relay_replay_side = 0
 var relay_replay_challenger_name = ""
 var relay_replay_challenge_pending = false
+var relay_ready = false
+var peer_ready = false
+var lan_ready = {}
+var match_live = false
 
 var ticks = {
 	1: null,
@@ -196,9 +204,12 @@ signal force_open_action_buttons()
 signal player_count_received(playercount)
 signal multiplayer_stopped()
 signal received_spectator_match_data(data)
-signal spectate_declined()
+signal spectate_declined(reason)
 signal spectator_error(message)
 signal room_info_received(info)
+signal room_closed(reason, player_name)
+signal ready_changed()
+signal match_live_changed(live)
 signal opponent_left(username, reason)
 signal lan_rooms_changed(rooms)
 
@@ -451,6 +462,10 @@ func update_lan_hosting_players(count):
 func stop_lan_hosting():
 	if lan_discovery != null:
 		lan_discovery.stop_advertising()
+	if lan_room_active:
+		_last_lan_room_name = lan_room_name
+		_last_lan_room_address = lan_room_address
+		_last_lan_room_port = lan_room_port
 	lan_room_active = false
 	lan_room_name = ""
 	lan_room_address = ""
@@ -528,6 +543,18 @@ remote func server_error(message):
 
 func _reset():
 	peer = null
+	if multiplayer_client != null:
+		multiplayer_client.end_connection()
+	multiplayer_client = null
+	multiplayer_host = false
+	direct_connect = false
+	stop_lan_hosting()
+	relay_room_code = ""
+	relay_room_chat_history = []
+	_reset_match_state()
+	get_tree().set_network_peer(null)
+
+func _reset_match_state():
 	network_id = 0
 	second_register = false
 
@@ -537,17 +564,10 @@ func _reset():
 	possible_softlock = false
 
 	game = null
-	if multiplayer_client != null:
-		multiplayer_client.end_connection()
-	multiplayer_client = null
-	multiplayer_host = false
 
 	replay_saved = false
-	direct_connect = false
 	rematch_menu = false
 	charloader_enabled = true
-
-	stop_lan_hosting()
 
 	last_action = null
 	
@@ -627,14 +647,13 @@ func _reset():
 	
 	ids_synced = false
 	turn_synced = false
+	pending_start = false
 	
 	relay_spectating = false
 	relay_spectate_pending = false
 	relay_spectators.clear()
 	relay_replay_marks = null
-	relay_room_code = ""
 	relay_room_info = {}
-	relay_room_chat_history = []
 	relay_match_chat_history = []
 	relay_match_settings = {}
 	relay_replay_data = null
@@ -642,8 +661,47 @@ func _reset():
 	relay_replay_side = 0
 	relay_replay_challenger_name = ""
 	relay_replay_challenge_pending = false
-	
-	get_tree().set_network_peer(null)
+	relay_ready = false
+	peer_ready = false
+	lan_ready.clear()
+	match_live = false
+
+func leave_match_keep_room() -> bool:
+	if steam:
+		return false
+	var keep_relay = !direct_connect and multiplayer_client != null and multiplayer_client.connected and relay_room_code != ""
+	var keep_lan = direct_connect and peer != null
+	if !keep_relay and !keep_lan:
+		return false
+	if match_live and keep_relay and !relay_spectating and multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay_to_spectators", "match_ended_for_spectators", [])
+	if relay_spectating:
+		end_spectate()
+	var was_host = is_host()
+	var room_players = players.duplicate()
+	var room_network_ids = network_ids.duplicate()
+	var room_player_colors = player_name_colors.duplicate()
+	var room_relay_colors = relay_name_colors.duplicate()
+	var room_register = second_register
+	var room_charloader = charloader_enabled
+	var room_peer_ready = peer_ready
+	var room_lan_ready = lan_ready.duplicate()
+	var lan_name = _last_lan_room_name if lan_room_port <= 0 else lan_room_name
+	var lan_address = _last_lan_room_address if lan_room_port <= 0 else lan_room_address
+	var lan_port = _last_lan_room_port if lan_room_port <= 0 else lan_room_port
+	_reset_match_state()
+	multiplayer_active = true
+	charloader_enabled = room_charloader
+	players = room_players
+	network_ids = room_network_ids
+	player_name_colors = room_player_colors
+	relay_name_colors = room_relay_colors
+	second_register = room_register
+	peer_ready = room_peer_ready
+	lan_ready = room_lan_ready
+	if keep_lan and was_host and lan_port > 0:
+		start_lan_hosting(lan_name, lan_address, lan_port, max(players.size(), 1))
+	return true
 
 # Callback from SceneTree.
 func player_connected(id):
@@ -783,6 +841,9 @@ func _connected_ok():
 func _server_disconnected():
 	emit_signal("game_error", "Server disconnected")
 	print("server disconnected")
+	if direct_connect and (Global.css_open or is_instance_valid(game)):
+		Global.return_to_multiplayer = true
+		Global.return_to_multiplayer_direct = true
 	multiplayer_active = false
 	end_game()
 
@@ -1038,8 +1099,16 @@ func _relay_replay_missing_characters(replay_data: Dictionary) -> Array:
 			missing.append(Global.character_display_name(char_name))
 	return missing
 
+func _send_replay_challenge_rpc(function_name, args=[]):
+	if direct_connect:
+		rpc_(function_name, args)
+	elif multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay", function_name, args)
+
 func send_relay_replay_challenge(match_data: Dictionary, side: int):
-	if steam or !(multiplayer_client and multiplayer_client.connected):
+	if steam:
+		return
+	if !direct_connect and !(multiplayer_client and multiplayer_client.connected):
 		return
 	if is_instance_valid(game) or relay_spectating:
 		return
@@ -1057,7 +1126,7 @@ func send_relay_replay_challenge(match_data: Dictionary, side: int):
 	relay_replay_challenger_side = side
 	relay_replay_side = side
 	relay_replay_challenger_name = player_name
-	rpc_id(1, "relay", "receive_relay_replay_challenge", [player_name, compressed, side])
+	_send_replay_challenge_rpc("receive_relay_replay_challenge", [player_name, compressed, side])
 
 remote func receive_relay_replay_challenge(challenger_name, compressed, challenger_side):
 	if steam:
@@ -1098,7 +1167,7 @@ func accept_relay_replay_challenge():
 	var replay_data = relay_replay_data
 	relay_replay_data = null
 	relay_replay_challenge_pending = false
-	rpc_id(1, "relay", "receive_relay_replay_challenge_accepted", [])
+	_send_replay_challenge_rpc("receive_relay_replay_challenge_accepted")
 	assign_players_for_replay_challenge(replay_data)
 
 remote func receive_relay_replay_challenge_accepted():
@@ -1111,7 +1180,7 @@ remote func receive_relay_replay_challenge_accepted():
 	assign_players_for_replay_challenge(replay_data)
 
 func decline_relay_replay_challenge(reason="", detail=null):
-	rpc_id(1, "relay", "receive_relay_replay_challenge_declined", [reason, detail])
+	_send_replay_challenge_rpc("receive_relay_replay_challenge_declined", [reason, detail])
 	relay_replay_challenge_pending = false
 	relay_replay_data = null
 	relay_replay_challenger_side = 0
@@ -1129,7 +1198,7 @@ remote func receive_relay_replay_challenge_declined(reason="", detail=null):
 func cancel_relay_replay_challenge():
 	if relay_replay_data == null:
 		return
-	rpc_id(1, "relay", "receive_relay_replay_challenge_cancelled", [])
+	_send_replay_challenge_rpc("receive_relay_replay_challenge_cancelled")
 	relay_replay_data = null
 	relay_replay_challenge_pending = false
 	relay_replay_challenger_side = 0
@@ -1179,6 +1248,32 @@ func begin_game():
 #		emit_signal("start_game")
 		rpc_("open_chara_select")
 
+func notify_match_live():
+	if steam or direct_connect or relay_spectating:
+		return
+	if !multiplayer_client or !multiplayer_client.connected:
+		return
+	if match_live:
+		return
+	match_live = true
+	emit_signal("match_live_changed", true)
+	rpc_id(1, "relay_to_spectators", "match_started_for_spectators", [])
+	for spectator_id in relay_spectators.keys():
+		if !bool(relay_spectators[spectator_id]) and is_instance_valid(game):
+			rpc_id(1, "spectator_accept", int(spectator_id), _spectate_accept_data())
+
+remote func match_started_for_spectators():
+	if steam or direct_connect or relay_spectating:
+		return
+	match_live = true
+	emit_signal("match_live_changed", true)
+
+remote func match_ended_for_spectators():
+	if steam or direct_connect:
+		return
+	match_live = false
+	emit_signal("match_live_changed", false)
+
 func end_game():
 	if multiplayer_active:
 		stop_multiplayer()
@@ -1221,6 +1316,7 @@ func request_spectate(code):
 	if steam or !(multiplayer_client and multiplayer_client.connected):
 		return
 	relay_spectate_pending = true
+	relay_room_code = str(code).to_upper()
 	rpc_id(1, "request_spectate", player_name.substr(0, 64), code, local_name_color())
 
 func cancel_spectate_request():
@@ -1258,6 +1354,12 @@ remote func receive_name_colors(colors):
 		relay_name_colors[str(username)] = str(colors[username])
 
 remote func receive_opponent_left(username, reason):
+	if !steam and !is_host():
+		relay_room_code = ""
+		relay_room_info = {}
+		if Global.css_open or is_instance_valid(game):
+			Global.return_to_multiplayer = true
+			Global.return_to_multiplayer_direct = direct_connect
 	if multiplayer_active and is_instance_valid(game) and !game.game_finished:
 		for id in players.keys():
 			if players[id] == username:
@@ -1293,6 +1395,62 @@ func _stop_relay_spectating():
 	relay_spectators.clear()
 	relay_replay_marks = null
 
+func set_ready(ready):
+	if steam:
+		return
+	if direct_connect:
+		rpc_("lan_set_ready", [get_self_id(), ready == true])
+		return
+	relay_ready = ready == true
+	emit_signal("ready_changed")
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay", "receive_ready_state", [get_self_id(), relay_ready])
+
+remote func receive_ready_state(net_id, ready):
+	if steam or direct_connect:
+		return
+	peer_ready = ready == true
+	emit_signal("ready_changed")
+
+func request_ready_state():
+	if steam or direct_connect:
+		return
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay", "receive_ready_request", [])
+
+remote func receive_ready_request():
+	if steam or direct_connect:
+		return
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay", "receive_ready_state", [get_self_id(), relay_ready])
+
+remotesync func lan_set_ready(net_id, ready):
+	lan_ready[int(net_id)] = ready == true
+	emit_signal("ready_changed")
+
+func clear_ready():
+	if steam:
+		return
+	if direct_connect:
+		rpc_("lan_clear_ready")
+		return
+	relay_ready = false
+	peer_ready = false
+	emit_signal("ready_changed")
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay", "receive_clear_ready", [])
+
+remote func receive_clear_ready():
+	if steam or direct_connect:
+		return
+	relay_ready = false
+	peer_ready = false
+	emit_signal("ready_changed")
+
+remotesync func lan_clear_ready():
+	lan_ready.clear()
+	emit_signal("ready_changed")
+
 remote func spectate_accept(data):
 	if !relay_spectate_pending and !relay_spectating:
 		return
@@ -1316,6 +1474,9 @@ remote func spectate_accept(data):
 		return
 	relay_spectating = true
 	relay_spectate_pending = false
+	if !match_live:
+		match_live = true
+		emit_signal("match_live_changed", true)
 	multiplayer_active = false
 	relay_replay_marks = null
 	ReplayManager.init()
@@ -1357,34 +1518,43 @@ remote func spectator_player_forfeit(player_id):
 	if relay_spectating:
 		player_forfeit(player_id)
 
-remote func receive_spectate_declined():
-	if relay_spectate_pending:
-		relay_spectate_pending = false
-		emit_signal("spectate_declined")
+remote func receive_spectate_declined(reason=""):
+	if !relay_spectate_pending:
+		return
+	relay_spectate_pending = false
+	emit_signal("spectate_declined", reason)
 
 remote func spectate_ended(disconnected_id, reason="", player_name=""):
 	if relay_spectators.has(disconnected_id):
 		relay_spectators.erase(disconnected_id)
 	if int(disconnected_id) == 0:
-		if relay_spectate_pending:
-			relay_spectate_pending = false
-			emit_signal("spectate_declined")
 		if relay_spectating:
 			_stop_relay_spectating()
+			relay_room_code = ""
+			relay_room_info = {}
+			Global.return_to_multiplayer = true
+			Global.return_to_multiplayer_direct = false
 			if is_instance_valid(game):
 				game = null
-				Global.reload()
-			else:
-				emit_signal("spectate_declined")
+			Global.reload()
+		elif relay_spectate_pending:
+			relay_spectate_pending = false
+			relay_room_code = ""
+			emit_signal("spectate_declined", "")
+		elif relay_room_code != "":
+			relay_room_code = ""
+			relay_room_info = {}
+			emit_signal("room_closed", reason, player_name)
 
 remote func spectate_request(spectator_id):
 	if steam:
 		return
-	if !is_instance_valid(game):
-		relay_spectators[spectator_id] = false
-		return
-	relay_spectators[spectator_id] = true
-	rpc_id(1, "spectator_accept", spectator_id, _spectate_accept_data())
+	relay_spectators[spectator_id] = false
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay_to_spectators", "receive_room_chat_history", [relay_room_chat_history.duplicate(true)])
+	if is_instance_valid(game) and !game.game_finished:
+		relay_spectators[spectator_id] = true
+		rpc_id(1, "spectator_accept", spectator_id, _spectate_accept_data())
 
 func _spectate_accept_data():
 	return {
@@ -1768,6 +1938,8 @@ remotesync func open_chara_select():
 	player_name_colors.clear()
 	if Global.has_name_color():
 		rpc_("sync_name_color", [player_id, Global.get_name_color().to_html(false)])
+	if !steam:
+		pending_start = true
 	emit_signal("start_game")
 
 func request_softlock_fix():

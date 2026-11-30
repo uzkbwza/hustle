@@ -44,6 +44,10 @@ var incoming_challenge_decline: Button
 var pending_replay_match_data = null
 var pending_replay_path = ""
 
+var ready_button: Button
+var resume_spectate_button: Button
+var resume_spectate = false
+
 signal quit_on_rematch()
 
 export var direct_connect = true
@@ -52,6 +56,7 @@ const MAX_SPECTATORS = 64
 
 var show_match_list = true
 var showing = false
+var start_in_progress = false
 
 var show_custom_character_lobbies = true
 var show_vanilla_lobbies = true
@@ -73,12 +78,10 @@ var pending_lan_room_name = ""
 var experimental_mode = false
 
 var _connect_margin_bottom = 0.0
-var _connect_height = 0.0
 
 func _ready():
 	# Called every time the node is added to the scene.
 	_connect_margin_bottom = $BrowsePanel/ConnectPanel.margin_bottom
-	_connect_height = connect_container.rect_size.y
 	connect_container.connect("resized", self, "_update_panel_heights")
 	Network.connect("connection_failed", self, "_on_connection_failed")
 	Network.connect("connection_succeeded", self, "_on_connection_success")
@@ -125,6 +128,9 @@ func _ready():
 	Network.connect("received_spectator_match_data", self, "_on_spectate_accepted")
 	Network.connect("relay_match_joined", self, "_on_relay_match_joined")
 	Network.connect("room_info_received", self, "_on_room_info_received")
+	Network.connect("room_closed", self, "_on_room_closed")
+	Network.connect("ready_changed", self, "_on_ready_changed")
+	Network.connect("match_live_changed", self, "_on_match_live_changed")
 	Network.connect("opponent_left", self, "_on_opponent_left")
 	Network.connect("room_chat_received", self, "_on_room_chat_received")
 	Network.connect("room_chat_history_received", self, "_on_room_chat_history_received")
@@ -145,30 +151,18 @@ func _ready():
 	experimental_mode = "unstable" in Global.VERSION
 	if experimental_mode:
 		$"%MatchmakingDisabledLabel".show()
+	_create_room_controls()
 	_create_replay_challenge_ui()
 
-	UIManager.register_menu(self, [
-		$"%NavBar", $"%SteamButton", $"%CrossplayButton", $"%DirectButton",
-		$"%NameEdit", $"%RoomNameEdit",
-		$"%RefreshButton", $"%FilterIncompatibleButton", $"%FilterFullButton", $"%SortButton",
-		$"%CustomCharOn", $"%CustomCharOff", $"%CodeSearch", $"%SearchButton",
-		$"%ConnectContainer", $"%HostRow", $"%JoinContainer", $"%JoinButtons", $"%HostButton", $"%PublicButton", $"%CharloaderButton", $"%JoinButton", $"%SpectateButton",
-		$"%IPEdit", $"%PortEdit", $"%RoomCodeEdit",
-		$"%NetworkStartButton", $"%BackButton",
-		$"%RoomCodeLabel", $"%RoomStartButton", $"%LeaveRoomButton",
-		$"%RoomChatContainer", $"%RoomChatEdit", $"%RoomChatSendButton",
-	])
 	$"%FilterBar".connect("resized", self, "_on_filter_bar_resized")
 	_on_filter_bar_resized()
-	_update_panel_heights()
 
 func _on_filter_bar_resized():
 	var bar = $"%FilterBar"
 	bar.rect_position.y = -bar.rect_size.y
 
 func _update_panel_heights():
-	var connect_growth = max(0, connect_container.rect_size.y - _connect_height)
-	$BrowsePanel/ConnectPanel.margin_bottom = _connect_margin_bottom + connect_growth
+	$BrowsePanel/ConnectPanel.margin_bottom = _connect_margin_bottom
 
 func _on_mobile_ui_changed(mobile):
 	var bar = $"%FilterBar"
@@ -222,9 +216,10 @@ func show():
 		return
 	_exit_room_view()
 	_restore_browse_ui()
-	var player_data = Global.get_player_data()
-	if player_data.has("username"):
-		name_edit.text = Global.get_display_name(player_data.username)
+	if name_edit.text.strip_edges() == "":
+		var player_data = Global.get_player_data()
+		if player_data.has("username"):
+			name_edit.text = Global.get_display_name(player_data.username)
 	name_edit.show()
 	name_edit.editable = true
 	join_button.show()
@@ -410,6 +405,10 @@ func save_username():
 func hide():
 	room_info_timer.stop()
 	_hide_replay_challenge_ui()
+	if is_instance_valid(ready_button):
+		ready_button.hide()
+	if is_instance_valid(resume_spectate_button):
+		resume_spectate_button.hide()
 	if is_instance_valid(room_lobby):
 		room_lobby.hide()
 	if direct_connect:
@@ -417,15 +416,21 @@ func hide():
 	.hide()
 
 func _exit_room_view():
+	resume_spectate = false
 	current_room_code = ""
 	room_code_prefix = "Room: "
 	pending_lan_room_name = ""
 	room_info_timer.stop()
 	_hide_replay_challenge_ui()
+	if is_instance_valid(ready_button):
+		ready_button.hide()
+	if is_instance_valid(resume_spectate_button):
+		resume_spectate_button.hide()
 	if is_instance_valid(room_lobby):
 		room_lobby.hide()
 
 func _enter_room_view(code, spectating=false):
+	resume_spectate = false
 	current_room_code = code
 	_hide_browse_ui()
 	$"%RefreshTimer".stop()
@@ -456,6 +461,10 @@ func _enter_room_view(code, spectating=false):
 		spectate_status.hide()
 	room_lobby.show()
 	replay_challenge_button.hide()
+	if is_instance_valid(ready_button):
+		ready_button.hide()
+	if is_instance_valid(resume_spectate_button):
+		resume_spectate_button.hide()
 	$"%NetworkStartButton".hide()
 	$"%BackButton".hide()
 	if is_instance_valid(room_chat_history):
@@ -467,6 +476,8 @@ func _enter_room_view(code, spectating=false):
 			room_chat_edit.clear()
 	Network.request_room_info(code)
 	room_info_timer.start()
+	Network.set_ready(true)
+	Network.request_ready_state()
 
 func _enter_lan_room_view():
 	show_match_list = false
@@ -511,6 +522,10 @@ func _enter_lan_room_view():
 	spectate_status.hide()
 	room_lobby.show()
 	replay_challenge_button.hide()
+	if is_instance_valid(ready_button):
+		ready_button.hide()
+	if is_instance_valid(resume_spectate_button):
+		resume_spectate_button.hide()
 	if is_instance_valid(room_chat_history):
 		room_chat_history.clear()
 		for entry in Network.relay_room_chat_history:
@@ -519,6 +534,7 @@ func _enter_lan_room_view():
 	if is_instance_valid(room_chat_edit):
 		room_chat_edit.clear()
 	_update_lan_room_info()
+	Network.set_ready(true)
 
 func _lan_player_names():
 	var names = []
@@ -527,16 +543,41 @@ func _lan_player_names():
 	names.sort()
 	return names
 
+func _ready_count_lan():
+	var count = 0
+	for id in Network.players:
+		if bool(Network.lan_ready.get(id, false)):
+			count += 1
+	return count
+
+func _lan_both_ready():
+	if Network.players.size() < 2:
+		return false
+	for id in Network.players:
+		if !bool(Network.lan_ready.get(id, false)):
+			return false
+	return true
+
 func _update_lan_room_info():
 	if !direct_connect or !is_instance_valid(room_lobby) or !room_lobby.visible:
 		return
 	var names = _lan_player_names()
 	room_players_label.text = _format_players(names)
+	var both_ready = _lan_both_ready()
+	if is_instance_valid(ready_button):
+		ready_button.visible = names.size() >= 1
+		ready_button.disabled = false
+		ready_button.set_pressed_no_signal(bool(Network.lan_ready.get(Network.get_self_id(), false)))
+		ready_button.text = "ready (%d/%d)" % [_ready_count_lan(), max(2, names.size())]
+	if is_instance_valid(resume_spectate_button):
+		resume_spectate_button.hide()
 	if Network.is_host():
-		room_start_button.disabled = names.size() < 2
+		room_start_button.disabled = names.size() < 2 or !both_ready
 		Network.update_lan_hosting_players(names.size())
 	else:
 		room_start_button.disabled = true
+	if is_instance_valid(replay_challenge_button):
+		replay_challenge_button.visible = names.size() >= 2 and both_ready and !is_instance_valid(Network.game) and !Network.relay_spectating
 
 func _on_lan_rooms_changed(rooms):
 	if !direct_connect or !show_match_list:
@@ -626,6 +667,93 @@ func _scroll_room_chat_to_bottom():
 	yield(get_tree(), "idle_frame")
 	if is_instance_valid(room_chat_scroll):
 		room_chat_scroll.scroll_vertical = 10000000000000000
+
+func _create_room_controls():
+	var column = $"%RoomStartButton".get_parent()
+	var row = HBoxContainer.new()
+	row.name = "RoomRoleRow"
+	row.add_constant_override("separation", 4)
+	column.add_child(row)
+	column.move_child(row, $"%RoomStartButton".get_index())
+
+	ready_button = Button.new()
+	ready_button.rect_min_size.y = 24
+	ready_button.toggle_mode = true
+	ready_button.text = "ready"
+	ready_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ready_button.connect("toggled", self, "_on_ready_toggled")
+	row.add_child(ready_button)
+
+	resume_spectate_button = Button.new()
+	resume_spectate_button.rect_min_size.y = 24
+	resume_spectate_button.text = "watch"
+	resume_spectate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resume_spectate_button.connect("pressed", self, "_on_resume_spectate_pressed")
+	row.add_child(resume_spectate_button)
+
+	ready_button.hide()
+	resume_spectate_button.hide()
+	UIManager.register_menu(self, [ready_button, resume_spectate_button])
+
+func _on_ready_toggled(pressed):
+	if !showing:
+		return
+	Network.set_ready(pressed)
+
+func _on_ready_changed():
+	if direct_connect:
+		_update_lan_room_info()
+	elif is_instance_valid(room_lobby) and room_lobby.visible and Network.relay_room_info is Dictionary:
+		_update_room_role_ui(Network.relay_room_info)
+
+func _on_match_live_changed(live):
+	if direct_connect or !showing:
+		return
+	if is_instance_valid(room_lobby) and room_lobby.visible:
+		if live and !Network.relay_spectating and !Network.relay_spectate_pending and current_room_code != "":
+			Network.request_spectate(current_room_code)
+		elif Network.relay_room_info is Dictionary:
+			_update_room_role_ui(Network.relay_room_info)
+
+func _on_resume_spectate_pressed():
+	if direct_connect or current_room_code == "" or Network.relay_spectating:
+		return
+	error_label.set_text("")
+	resume_spectate_button.disabled = true
+	resume_spectate = true
+	Network.request_spectate(current_room_code)
+
+func _relay_is_fighter() -> bool:
+	var info = Network.relay_room_info
+	if !(info is Dictionary):
+		return false
+	return info.get("players", []).has(Network.player_name)
+
+func _update_room_role_ui(info):
+	if direct_connect or !is_instance_valid(ready_button):
+		return
+	var players = info.get("players", [])
+	var spectators = info.get("spectators", [])
+	var is_fighter = players.has(Network.player_name)
+	var is_spectator = spectators.has(Network.player_name) or (!is_fighter and current_room_code != "")
+	var both_ready = is_fighter and Network.relay_opponent_id() != 0 and Network.relay_ready and Network.peer_ready
+	var ready_count = (1 if Network.relay_ready else 0) + (1 if Network.peer_ready else 0)
+
+	ready_button.visible = is_fighter
+	ready_button.set_pressed_no_signal(Network.relay_ready)
+	ready_button.disabled = false
+	ready_button.text = "ready (%d/2)" % ready_count
+	resume_spectate_button.visible = is_spectator and Network.match_live and !Network.relay_spectating
+	resume_spectate_button.disabled = false
+
+	room_start_button.visible = is_fighter
+	if Network.is_host():
+		room_start_button.disabled = players.size() < 2 or !both_ready
+	else:
+		room_start_button.disabled = true
+
+	if is_instance_valid(replay_challenge_button):
+		replay_challenge_button.visible = _relay_can_challenge()
 
 func _create_replay_challenge_ui():
 	replay_challenge_button = Button.new()
@@ -721,13 +849,17 @@ func _relay_opponent_name() -> String:
 	return ""
 
 func _relay_can_challenge() -> bool:
-	if direct_connect or Network.steam:
+	if Network.steam:
 		return false
 	if !showing or current_room_code == "":
 		return false
 	if Network.relay_spectating or is_instance_valid(Network.game):
 		return false
-	return Network.relay_opponent_id() != 0
+	if direct_connect:
+		return Network.players.size() >= 2 and _lan_both_ready()
+	if !_relay_is_fighter():
+		return false
+	return Network.relay_opponent_id() != 0 and Network.relay_ready and Network.peer_ready
 
 func _on_replay_challenge_pressed():
 	if !_relay_can_challenge():
@@ -738,7 +870,7 @@ func _on_replay_challenge_pressed():
 	ui_layer.open_replay_picker_for_challenge(_relay_opponent_name())
 
 func _on_replay_picked_for_challenge(match_data, path):
-	if direct_connect or Network.steam:
+	if Network.steam:
 		return
 	if !(match_data is Dictionary) or !_relay_can_challenge():
 		return
@@ -903,6 +1035,23 @@ func _on_opponent_left(_username, _reason):
 			Network.request_room_info(current_room_code)
 			return
 		_return_to_lobby_browse()
+		return
+	var css = get_parent().get_node_or_null("%CharacterSelect") if get_parent() != null else null
+	if css != null and css.visible:
+		css.reset()
+		Global.return_to_multiplayer = true
+		Global.return_to_multiplayer_direct = direct_connect
+		Network.stop_multiplayer()
+		Global.reload()
+
+func _on_room_closed(_reason, player_name):
+	if !showing:
+		return
+	_hide_replay_challenge_ui()
+	if is_instance_valid(room_lobby) and room_lobby.visible:
+		_return_to_lobby_browse()
+		if player_name != "":
+			error_label.set_text("The room was closed by " + str(player_name) + ".")
 
 func _on_multiplayer_stopped():
 	if !direct_connect:
@@ -912,6 +1061,7 @@ func _on_multiplayer_stopped():
 
 func _return_to_lobby_browse():
 	Network.cancel_spectate_request()
+	resume_spectate = false
 	current_room_code = ""
 	room_code_prefix = "Room: "
 	pending_lan_room_name = ""
@@ -920,6 +1070,10 @@ func _return_to_lobby_browse():
 	Network.relay_room_info = {}
 	room_info_timer.stop()
 	_hide_replay_challenge_ui()
+	if is_instance_valid(ready_button):
+		ready_button.hide()
+	if is_instance_valid(resume_spectate_button):
+		resume_spectate_button.hide()
 	if is_instance_valid(room_lobby):
 		room_lobby.hide()
 	show_match_list = true
@@ -971,7 +1125,19 @@ func _on_spectator_error(message):
 	_return_to_lobby_browse()
 	error_label.text = message
 
-func _on_spectate_declined():
+func _on_spectate_declined(reason=""):
+	if resume_spectate and is_instance_valid(room_lobby) and room_lobby.visible and current_room_code != "":
+		if reason == "not_in_game":
+			error_label.set_text("That match hasn't started yet.")
+		elif reason == "finished":
+			error_label.set_text("That match has already ended.")
+		else:
+			error_label.set_text("Could not spectate that match.")
+		if is_instance_valid(resume_spectate_button):
+			resume_spectate_button.disabled = false
+		Network.request_room_info(current_room_code)
+		return
+	resume_spectate = false
 	_return_to_lobby_browse()
 
 func _on_room_info_timer_timeout():
@@ -985,6 +1151,10 @@ func _on_room_info_received(info):
 		return
 	if info.get("code", "") != current_room_code:
 		return
+	if !info.get("exists", false):
+		if is_instance_valid(room_lobby) and room_lobby.visible and current_room_code != "":
+			_return_to_lobby_browse()
+		return
 	var players = info.get("players", [])
 	var spectators = info.get("spectators", [])
 	if is_instance_valid(room_lobby) and room_lobby.visible:
@@ -993,10 +1163,9 @@ func _on_room_info_received(info):
 			room_title_label.text = room_name
 		room_players_label.text = _format_players(players)
 		room_spectators_label.text = _format_spectators(spectators)
-		if Network.is_host():
-			room_start_button.disabled = players.size() < 2
-		var can_challenge = !direct_connect and !Network.steam and players.size() >= 2 and !Network.relay_spectating and !is_instance_valid(Network.game)
-		replay_challenge_button.visible = can_challenge
+		_update_room_role_ui(info)
+		if is_instance_valid(replay_challenge_button):
+			replay_challenge_button.visible = _relay_can_challenge()
 
 func _format_players(players):
 	var text = "Players\n"
@@ -1229,6 +1398,7 @@ func _on_spectate_code_pressed():
 	_on_spectate_pressed(code)
 
 func _on_spectate_accepted(_data):
+	resume_spectate = false
 	$"%RefreshTimer".stop()
 	spectate_status.text = "Spectating...\n(Loading Characters, this may take a while)"
 	leave_room_button.hide()
@@ -1307,17 +1477,43 @@ func refresh_lobby():
 func _on_game_start():
 	hide()
 
+func _relay_both_ready():
+	return Network.relay_ready and Network.peer_ready and Network.relay_opponent_id() != 0
+
 func _on_start_pressed():
-	if !Network.is_host():
+	if !Network.is_host() or start_in_progress:
 		return
+	if !Network.steam and !Network.multiplayer_active:
+		error_label.set_text("Not connected.")
+		return
+	if !Network.steam:
+		if direct_connect:
+			if !_lan_both_ready():
+				error_label.set_text("Waiting for both players to ready up.")
+				return
+		elif !_relay_both_ready():
+			error_label.set_text("Waiting for both players to ready up.")
+			return
+	start_in_progress = true
 	if direct_connect:
 		Network.stop_lan_hosting()
 		Network.lan_room_active = false
-	hide()
 	Network.assign_players()
 	if !Network.ids_synced:
-		yield(Network, "player_ids_synced")
+		if Network.steam:
+			yield(Network, "player_ids_synced")
+		else:
+			var deadline = OS.get_ticks_msec() + 5000
+			while !Network.ids_synced and OS.get_ticks_msec() < deadline:
+				yield(get_tree().create_timer(0.1), "timeout")
+			if !Network.ids_synced:
+				start_in_progress = false
+				error_label.set_text("Could not start the match. Please try again.")
+				return
+	hide()
+	Network.clear_ready()
 	Network.begin_game()
+	start_in_progress = false
 
 func _on_game_error(what):
 	if !showing:
