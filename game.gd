@@ -189,6 +189,33 @@ var camera_zoom = 1.0
 func get_ticks_left():
 	return time - Utils.int_min(current_tick, time)
 
+func reset_ghost():
+	ghost_simulated_ticks = 0
+	ghost_tick = 0
+	ghost_actionable_freeze_ticks = 0
+	ghost_p1_actionable = false
+	ghost_p2_actionable = false
+	ghost_accum = 0.0
+	p1_ghost_ready_tick = null
+	p2_ghost_ready_tick = null
+	ghost_hidden = false
+	hide()
+	for player in [p1, p2]:
+		if player == null:
+			continue
+		player.ghost_blocked_melee_attack = -1
+		player.ghost_got_hit = false
+		player.ghost_ready_tick = null
+		player.ghost_ready_set = false
+		player.ghost_was_in_air = false
+		player.ghost_wrong_block = ""
+		player.ghost_projectile_parry = false
+		player.ghost_reverse = false
+		player.actionable_label.hide()
+		player.hit_frame_label.hide()
+		player.block_frame_label.hide()
+		player.grounded_indicator.hide()
+
 func _ready():
 	hooks.game = self
 
@@ -248,6 +275,13 @@ func copy_to(game: Game):
 	for fx in game.effects:
 		if is_instance_valid(fx):
 			fx.free()
+	game.objects = []
+	game.active_objects = []
+	game.effects = []
+	game.detached_husks = []
+	for obj_name in game.objs_map.keys():
+		if obj_name != "P1" and obj_name != "P2":
+			game.objs_map.erase(obj_name)
 	# Sync the spawn counter so future ghost spawns get the same names real
 	# would, even though we skip copying disabled objects.
 	game.objs_spawned_count = objs_spawned_count
@@ -1230,7 +1264,7 @@ func apply_hitboxes(players):
 	var player_hit_object = false
 	var players_to_hit = []
 	var objects_hit_player = false
-	
+
 	# Pre-pass: update every active object's hitbox positions BEFORE running
 	# any overlap check. Without this the collision loop has an iteration-
 	# order race — the inner check on iter 1 reads opp's stale hitbox pos
@@ -1309,7 +1343,7 @@ func apply_hitboxes(players):
 
 func get_colliding_hitbox(hitboxes, hurtbox) -> Hitbox:
 	var hit_by = null
-	
+
 	var hitbox_target = hurtbox is Hitbox
 	var host = hurtbox.host if hitbox_target else hurtbox.get_parent()
 	if host is ObjectState:
@@ -1318,15 +1352,18 @@ func get_colliding_hitbox(hitboxes, hurtbox) -> Hitbox:
 		return null
 	var grounded = true if hitbox_target else host.is_grounded()
 	var otg = false if hitbox_target else host.is_otg()
-	var active_limbs = []
-	if !hitbox_target and host.has_method("current_state"):
-		var host_state = host.current_state()
-		if host_state:
-			active_limbs = host_state.get_active_hurtboxes()
+	var active_limbs = null
 	
 	for hitbox in hitboxes:
 		if hitbox is Hitbox:
 			if !hitbox.overlaps(hurtbox):
+				if active_limbs == null:
+					if !hitbox_target and host.has_method("current_state"):
+						var host_state = host.current_state()
+						if host_state:
+							active_limbs = host_state.get_active_hurtboxes()
+					if active_limbs == null:
+						active_limbs = []
 				var any_collisions = false
 				for hurtbox_ in active_limbs:
 					if hitbox.overlaps(hurtbox_):
@@ -1798,7 +1835,7 @@ func ghost_tick():
 			p1_ghost_ready_tick = null
 		if p1.ghost_got_hit and !p1.hit_frame_label.visible:
 			p1.hit_frame_label.show()
-			p1.hit_frame_label.text = "Hit @ %sf" % p1.turn_frames
+			p1.hit_frame_label.text = "Hit @ %sf" % ghost_simulated_ticks
 		if(ghost_simulated_ticks==p1_ghost_ready_tick):
 #		if(ghost_tick/ghost_multiplier==p1_ghost_ready_tick):
 			p1.ghost_ready_tick = p1_ghost_ready_tick
@@ -1839,7 +1876,7 @@ func ghost_tick():
 			p2_ghost_ready_tick = null
 		if p2.ghost_got_hit and !p2.hit_frame_label.visible:
 			p2.hit_frame_label.show()
-			p2.hit_frame_label.text = "Hit @ %sf" % p2.turn_frames
+			p2.hit_frame_label.text = "Hit @ %sf" % ghost_simulated_ticks
 		if(ghost_simulated_ticks==p2_ghost_ready_tick):
 			p2.ghost_ready_tick = p2_ghost_ready_tick
 			p2_ghost_ready_tick = null

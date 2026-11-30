@@ -143,6 +143,8 @@ var hurtbox_state_change_frames = {
 }
 
 var limb_hurtboxes = []
+var _hurtbox_cache_tick = null
+var _hurtbox_cache = []
 
 var all_hitbox_nodes = []
 var frame_methods = []
@@ -178,7 +180,6 @@ func process_projectile(_projectile):
 
 func get_active_hitboxes():
 	var hitboxes = []
-	var pos = host.get_pos()
 	for start_frame in hitbox_start_frames:
 		var items = hitbox_start_frames[start_frame]
 		for hitbox in items:
@@ -192,11 +193,15 @@ func get_active_hitboxes():
 	return hitboxes
 
 func get_active_hurtboxes():
+	if _hurtbox_cache_tick == current_tick:
+		return _hurtbox_cache
 	var hurtboxes = []
 	for child in get_children():
 		if child is LimbHurtbox:
 			if is_hurtbox_active(child):
 				hurtboxes.append(child)
+	_hurtbox_cache_tick = current_tick
+	_hurtbox_cache = hurtboxes
 	return hurtboxes
 
 func is_hurtbox_active(hurtbox: LimbHurtbox):

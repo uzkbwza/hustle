@@ -1881,7 +1881,7 @@ func block_hitbox(hitbox, force_parry=false, force_block=false, ignore_guard_bre
 				perfect_parry = current_state().can_parry and (always_perfect_parry or opponent.current_state().feinting or opponent.feinting or (initiative and !blocked_last_hit) or parried_last_state)
 				perfect_parry = perfect_parry and hitbox.parriable
 		else:
-			perfect_parry = current_state().can_parry and !current_state().get("push") and (always_perfect_parry or host.always_parriable or (current_state().current_tick < PROJECTILE_PERFECT_PARRY_WINDOW and host.has_projectile_parry_window))
+			perfect_parry = current_state().can_parry and !current_state().get("push") and (always_perfect_parry or host.always_parriable or parried_last_state or (current_state().current_tick < PROJECTILE_PERFECT_PARRY_WINDOW and host.has_projectile_parry_window))
 			if is_ghost and ghost_blocked_melee_attack == -1:
 				ghost_blocked_melee_attack = current_state().current_tick + 1
 				ghost_projectile_parry = perfect_parry
@@ -2761,7 +2761,8 @@ func tick():
 		buffer_moved_backward = true
 	# Refresh aura state BEFORE ticking particles — so each aura's tick reads
 	# this frame's sprite/position/facing instead of last frame's values.
-	_update_style_aura_trackers()
+	if aura_entries.size() > 0 or aura_particles.size() > 0:
+		_update_style_aura_trackers()
 	for i in range(aura_particles.size()):
 		var p = aura_particles[i]
 		if is_instance_valid(p):
