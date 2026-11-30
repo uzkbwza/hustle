@@ -62,7 +62,8 @@ region = Rect2( 45, 40, 37, 40 )
 atlas = ExtResource( 12 )
 region = Rect2( 49, 46, 33, 34 )
 
-[node name="Boot" type="Control"]anchor_right = 1.0
+[node name="Boot" type="Control"]
+anchor_right = 1.0
 anchor_bottom = 1.0
 theme = ExtResource( 2 )
 script = ExtResource( 1 )

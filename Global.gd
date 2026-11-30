@@ -6,7 +6,7 @@ signal mobile_ui_changed(mobile)
 signal option_changed(option, value)
 
 
-var VERSION = "1.11.0-Unstable-12.0"
+var VERSION = "1.11.0-Unstable-13.0"
 var MINOR_VERSION = VERSION.substr(0, VERSION.find(".", 2)) # should be 1.11
 const RESOLUTION = Vector2(640, 360)
 
@@ -166,6 +166,7 @@ var character_select_node = null
 
 var character_select_owners := {}
 var reload_pending := false
+var reloading := false
 
 var characters_cache = {}
 var mod_import_cache := {}
@@ -677,6 +678,7 @@ func reload():
 	if reload_pending:
 		return
 	reload_pending = true
+	reloading = true
 	if is_instance_valid(character_select_node):
 		_snapshot_character_select_owners()
 		var parent = character_select_node.get_parent()
