@@ -11,6 +11,7 @@ const REPLAY_BUTTON_SCENE := preload("res://ui/ReplayWindow/ReplayButton.tscn")
 const REPLAY_BUTTON_SCRIPT := preload("res://ui/ReplayWindow/ReplayButton.gd")
 const MOBILE_BAR_OPEN_ICON := preload("res://ui/ghostsettingsup.png")
 const MOBILE_BAR_CLOSED_ICON := preload("res://ui/ghostsettingsdown.png")
+const BOTTOM_BAR_HEIGHT := 152.0
 var _name_color_publish_timer: Timer
 
 signal singleplayer_started()
@@ -1954,6 +1955,8 @@ func on_player_actionable():
 		return
 	while is_instance_valid(game) and !game.game_paused:
 		yield(get_tree(), "idle_frame")
+	if Global.auto_clear_particles:
+		_on_ClearParticlesButton_pressed()
 	Network.undo = false
 	Network.auto = false
 	actionable = true
@@ -2465,6 +2468,11 @@ func _process(delta):
 			neutral_label.text = ""
 	$"%P1SuperContainer".rect_min_size.y = 50 if !p1_action_buttons.visible else 0
 	$"%P2SuperContainer".rect_min_size.y = 50 if !p2_action_buttons.visible else 0
+	var bottom_bar = $"%BottomBar"
+	var bar_height = max(BOTTOM_BAR_HEIGHT, bottom_bar.get_combined_minimum_size().y)
+	var bar_top = bottom_bar.margin_bottom - bar_height
+	if !is_equal_approx(bottom_bar.margin_top, bar_top):
+		bottom_bar.margin_top = bar_top
 
 	$"%TopInfo".visible = false
 	$"%TopInfoMP".visible = false
@@ -2523,33 +2531,45 @@ func _on_resim_denied():
 
 
 
+func _clear_particle_effect(particle):
+	if particle is CustomTrailParticle:
+		particle.restart()
+		if particle.get("active_burst_clones") != null:
+			for clone in particle.active_burst_clones:
+				if is_instance_valid(clone):
+					clone.queue_free()
+			particle.active_burst_clones.clear()
+		return
+	for child in particle.get_children():
+		if child is CustomTrailParticle:
+			particle.queue_free()
+			return
+	if particle.has_method("stop_emitting"):
+		particle.stop_emitting()
+	particle.hide()
+
 func _on_ClearParticlesButton_pressed():
 	if is_instance_valid(game):
+		var seen = {}
 		for particle in game.effects:
 			if !is_instance_valid(particle):
 				continue
-			# Custom hitsparks carry CustomTrailParticle children that
-			# self-process (auto_start_on_ready), so just hiding the parent
-			# leaves them simulating — free the whole effect to actually
-			# clear it. Plain effects (no self-driven trail) keep the old
-			# hide behavior.
-			var has_trail = false
-			for child in particle.get_children():
-				if child is CustomTrailParticle:
-					has_trail = true
-					break
-			if has_trail:
+			seen[particle.get_instance_id()] = true
+			if particle.get_parent() == game.fx_node:
 				particle.queue_free()
 			else:
-				particle.hide()
+				_clear_particle_effect(particle)
+		for child in game.fx_node.get_children():
+			if is_instance_valid(child) and !seen.has(child.get_instance_id()):
+				child.queue_free()
 		for player_id in [1, 2]:
-			for p in game.get_player(player_id).aura_particles:
+			var player = game.get_player(player_id)
+			if !is_instance_valid(player):
+				continue
+			for p in player.aura_particles:
 				if !is_instance_valid(p):
 					continue
 				p.restart()
-				# Sources also keep an array of in-flight one-shot burst
-				# clones — free them so clearing wipes existing dynamic-trigger
-				# bursts, not just the source emitter's in-flight particles.
 				if p.get("active_burst_clones") != null:
 					for clone in p.active_burst_clones:
 						if is_instance_valid(clone):
