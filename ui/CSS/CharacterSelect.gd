@@ -882,6 +882,7 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 		loadingLabel_stop()
 		return miss
 
+	var _textures = _preload_textures(_charPath, curModFolder)
 	_loaded_char_packed = load(_charPath)
 	_loaded_char_path = _charPath
 	if _loaded_char_packed == null:
@@ -920,15 +921,25 @@ func _load_queue_worker(_unused):
 			_load_worker_done = false
 		var job = _load_queue.pop_front()
 		var miss = loadListChar(job[0], job[1])
+		var loaded_scene = null
+		if miss == []:
+			loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 		_load_finishes_pending += 1
-		call_deferred("_finish_char_load", job[2], miss, _loaded_char_packed, _loaded_char_path, curFighter)
+		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter)
 
-func _finish_char_load(button, miss, packed, char_path, fighter):
+func _finish_char_load(button, miss, loaded_scene, char_path, fighter):
 	if button != null:
 		_on_button_mouse_entered(button)
 	_update_import_warning()
 	if miss == []:
-		_instance_loaded_char(packed, char_path, fighter)
+		var target = button
+		if target == null and bttContainer.has_node(fighter):
+			target = bttContainer.get_node(fighter)
+		if loaded_scene != null and target != null:
+			target.character_scene = loaded_scene
+		if loaded_scene != null and not (fighter in loadedChars):
+			loadedChars.append(fighter)
+			Global.name_paths[fighter] = char_path
 		if button != null:
 			buffer_select(button)
 			loadingText = getCharName(button.name) + " Loaded"
@@ -938,24 +949,102 @@ func _finish_char_load(button, miss, packed, char_path, fighter):
 
 func _instance_loaded_char(packed, char_path, fighter):
 	if packed == null or char_path == "" or fighter in loadedChars:
-		return
+		return null
 	var char_scene = packed.instance()
+	if char_scene == null:
+		return null
 	char_scene.name = fighter
-	ModLoader.saveScene(char_scene, char_path)
+	var scene = ModLoader.saveScene(char_scene, char_path)
 	char_scene.queue_free()
-
-	# update the button's character scene
-	bttContainer.get_node(fighter).character_scene = load(char_path)
-
-	loadedChars.append(fighter)
-	Global.name_paths[fighter] = char_path
+	return scene
 
 
 const IMPORT_THREADS = 6
 const IMPORT_THREADS_MOBILE = 3
 
+const TEXTURE_BATCH_BYTES = 256 * 1024 * 1024
+const TEXTURE_BATCH_BYTES_MOBILE = 64 * 1024 * 1024
+const TEXTURE_THREADS = 8
+const TEXTURE_THREADS_MOBILE = 4
+
 # preload, not load(), so exports that only include used resources keep these
+const TextureDecoder = preload("res://bin/GDTextureDecoder.gdns")
 const AudioImport = preload("res://modloader/AudioImport.gd")
+
+func _preload_textures(scene_path, mod_folder):
+	var decoder = TextureDecoder.new()
+	if decoder == null:
+		return []
+
+	var pngs = []
+	var seen = {scene_path: true}
+	var todo = [scene_path]
+	while !todo.empty():
+		for dep in ResourceLoader.get_dependencies(todo.pop_back()):
+			dep = dep.split("::")[0]
+			if seen.has(dep):
+				continue
+			seen[dep] = true
+			if dep.get_extension() == "png":
+				if dep.begins_with(mod_folder + "/") and !ResourceLoader.has_cached(dep):
+					pngs.append(dep)
+			elif dep.get_extension() in ["tscn", "tres", "scn", "res"]:
+				todo.append(dep)
+
+	var max_batch = TEXTURE_BATCH_BYTES_MOBILE if Global.is_mobile_device else TEXTURE_BATCH_BYTES
+	var threads = int(clamp(OS.get_processor_count() - 1, 1, TEXTURE_THREADS_MOBILE if Global.is_mobile_device else TEXTURE_THREADS))
+	var textures = []
+	var batch = []
+	var batch_bytes = 0
+	for png in pngs:
+		var stex_path = ""
+		if _import_index != null:
+			stex_path = _import_index.get(png + ".import", "")
+		else:
+			var import_file = ConfigFile.new()
+			if import_file.load(png + ".import") != OK:
+				continue
+			stex_path = import_file.get_value("remap", "path", "")
+		if typeof(stex_path) != TYPE_STRING:
+			continue
+		var f = File.new()
+		if stex_path == "" or f.open(stex_path, File.READ) != OK:
+			continue
+		var header = f.get_buffer(32)
+		var data_format = header[16] | header[17] << 8 | header[18] << 16 | header[19] << 24 if header.size() == 32 else 0
+		var mipmaps = header[20] | header[21] << 8 | header[22] << 16 | header[23] << 24 if header.size() == 32 else 0
+		if (data_format & (3 << 20)) == 0 or mipmaps != 1 or header[6] | header[7] | header[10] | header[11] != 0:
+			f.close()
+			continue
+		f.seek(0)
+		var stex = f.get_buffer(f.get_len())
+		f.close()
+		batch.append([png, stex])
+		batch_bytes += (stex[4] | stex[5] << 8) * (stex[8] | stex[9] << 8) * 4
+		if batch_bytes >= max_batch:
+			_decode_texture_batch(decoder, batch, textures, threads)
+			batch = []
+			batch_bytes = 0
+	_decode_texture_batch(decoder, batch, textures, threads)
+	return textures
+
+func _decode_texture_batch(decoder, batch, textures, threads):
+	if batch.empty():
+		return
+	var files = []
+	for entry in batch:
+		files.append(entry[1])
+	var decoded = decoder.decode_stex(files, threads)
+	for i in decoded.size():
+		var d = decoded[i]
+		if d == null:
+			continue
+		var image = Image.new()
+		image.create_from_data(d[0], d[1], false, d[2], d[3])
+		var texture = ImageTexture.new()
+		texture.create_from_image(image, d[4])
+		texture.take_over_path(batch[i][0])
+		textures.append(texture)
 
 ## Button functions ##
 
@@ -1153,8 +1242,11 @@ func net_async_loadOtherChar():
 		if (c != null):
 			if (isCustomChar(c.name)):
 				var miss = loadListChar(name_to_index[c.name], true)
+				var loaded_scene = null
+				if miss == []:
+					loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 				_load_finishes_pending += 1
-				call_deferred("_finish_char_load", null, miss, _loaded_char_packed, _loaded_char_path, curFighter)
+				call_deferred("_finish_char_load", null, miss, loaded_scene, _loaded_char_path, curFighter)
 				loadingText = "Character Loaded"
 				loadingLabel_vanish()
 				currentlyLoading = false
