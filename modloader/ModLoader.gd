@@ -136,6 +136,8 @@ func _init():
 	_modded_file.lastLaunchOk = false
 	_write_modded_json(_modded_file)
 	_load_manifest_cache()
+	_open_boot_log()
+	_prepare_mods()
 
 
 func _boot_log(text):
@@ -195,7 +197,8 @@ func start(progress = null):
 	_boot_progress = progress
 	_abort_requested = false
 	last_step_ms = OS.get_ticks_msec()
-	_open_boot_log()
+	if _boot_log_file == null:
+		_open_boot_log()
 
 	if !_mods_allowed:
 		_set_boot_status("mods not loaded: " + _mods_load_reason, 0)
@@ -203,55 +206,8 @@ func start(progress = null):
 		yield(get_tree(), "idle_frame")
 		return
 
-	_set_boot_status("preparing mod loading", 1)
-	yield(get_tree(), "idle_frame")
-
-	_clear_import_packs()
-	installScriptExtension("res://modloader/MLStateSounds.gd")
-
-	var gameInstallDirectory = OS.get_executable_path().get_base_dir()
-	if OS.get_name() == "OSX":
-		gameInstallDirectory = gameInstallDirectory.get_base_dir().get_base_dir().get_base_dir()
-
-	active = true
-	_load_disabled_mods()
-
-	_set_boot_status("checking workshop installs", 2)
-	yield(get_tree(), "idle_frame")
-	WORKSHOP_STORE.install_pending()
-	WORKSHOP_STORE.modio_install_pending()
-	WORKSHOP_STORE.reconcile()
-	WORKSHOP_STORE.ensure_subscriptions()
-
-	_set_boot_status("starting steam", 3)
-	yield(get_tree(), "idle_frame")
-	Steam.steamInit()
-
-	_set_boot_status("scanning mod folders", 4)
-	yield(get_tree(), "idle_frame")
-	_collect_mod_files(gameInstallDirectory)
-	_boot_log("found " + str(_pending_mod_files.size()) + " mod packages")
-
-	var total = _pending_mod_files.size()
-	var index = 0
-	for modFSPath in _pending_mod_files:
-		if _abort_requested:
-			_boot_log("skipped by user while mounting packages")
-			break
-		index += 1
-		_set_boot_status("mounting " + modFSPath.get_file(), _boot_percent(index - 1, total, 5, 55))
-		_set_boot_detail(modFSPath)
-		yield(get_tree(), "idle_frame")
-		var modLoadPath = modFSPath
-		if !modLoadPath.begins_with("user://"):
-			modLoadPath = ProjectSettings.globalize_path(modLoadPath)
-		if ProjectSettings.load_resource_pack(modLoadPath, true):
-			_modZipFiles.append(modFSPath)
-		else:
-			_boot_log("skipping mod package: " + modFSPath)
-		yield(get_tree(), "idle_frame")
-
-	yield(_init_mods_async(), "completed")
+	_set_boot_status("applying character overwrites", 88)
+	yield(_apply_mod_overwrites(), "completed")
 
 	if _abort_requested:
 		_set_boot_status("mod loading skipped - starting game", 100)
@@ -265,6 +221,101 @@ func start(progress = null):
 	_set_boot_status("mods loaded", 100)
 	_finish_boot()
 	yield(get_tree(), "idle_frame")
+
+
+func _prepare_mods():
+	_clear_import_packs()
+	installScriptExtension("res://modloader/MLStateSounds.gd")
+
+	var gameInstallDirectory = OS.get_executable_path().get_base_dir()
+	if OS.get_name() == "OSX":
+		gameInstallDirectory = gameInstallDirectory.get_base_dir().get_base_dir().get_base_dir()
+
+	active = true
+	_load_disabled_mods()
+
+	WORKSHOP_STORE.install_pending()
+	WORKSHOP_STORE.modio_install_pending()
+	WORKSHOP_STORE.reconcile()
+	WORKSHOP_STORE.ensure_subscriptions()
+	Steam.steamInit()
+
+	_collect_mod_files(gameInstallDirectory)
+	_boot_log("found " + str(_pending_mod_files.size()) + " mod packages")
+	for modFSPath in _pending_mod_files:
+		var modLoadPath = modFSPath
+		if !modLoadPath.begins_with("user://"):
+			modLoadPath = ProjectSettings.globalize_path(modLoadPath)
+		if ProjectSettings.load_resource_pack(modLoadPath, true):
+			_modZipFiles.append(modFSPath)
+		else:
+			_boot_log("skipping mod package: " + modFSPath)
+
+	_init_mods()
+
+
+func _init_mods():
+	for modFSPath in _modZipFiles:
+		_boot_log("reading " + modFSPath.get_file())
+		var modHash = _hash_file(modFSPath)
+		var files = _cached_manifest(modFSPath, modHash)
+		if files == null:
+			var gdunzip = GDUNZIP.new()
+			gdunzip.load(modFSPath)
+			files = gdunzip.files.keys()
+			_manifest_cache[modFSPath] = {"hash": modHash, "entries": files}
+			_manifest_dirty = true
+		for modEntryPath in files:
+			var modSubFolder = modEntryPath.rsplit('/')[0]
+			var modEntryName = modEntryPath.get_file().to_lower()
+			if modEntryName.begins_with('modmain') and modEntryName.ends_with('.gd'):
+				var metaRes = _checkMetadata(modSubFolder, files, modEntryPath)
+				if metaRes != null:
+					var modInfo = [metaRes[0], modHash, metaRes[1]]
+					modInfo[2].zip_path = modFSPath
+					var mod_identity = modSubFolder.replace("\\", "/").to_lower()
+					if mod_identity == "":
+						mod_identity = modInfo[2].name
+					if seen_mod_dirs.has(mod_identity):
+						_boot_log("skipping duplicate mod package: " + modFSPath.get_file())
+						continue
+					seen_mod_dirs[mod_identity] = true
+					zips_by_name[modInfo[2].name] = modFSPath
+					if knownMergedModNames.has(metaRes[1].name):
+						mergedModsDetected[metaRes[1].name] = true
+						hasMergedModInstalled = true
+						continue
+
+					all_mods.append(modInfo)
+					if modInfo[2].name in disabled_mod_names:
+						inactive_mods.append(modInfo)
+						modInfo.remove(0)
+						continue
+
+					if modInfo[2].requires == [""]:
+						modInfo[0] = ResourceLoader.load(modInfo[0])
+						if modInfo[2].overwrites:
+							mods_w_overwrites.append({"subfolder":modSubFolder, "priority": metaRes[1].priority, "hash": modHash})
+						active_mods.append(modInfo)
+					elif modInfo[2].requires != [""]:
+						_dependencyCheck(modInfo, true, modSubFolder)
+
+	for modInfo in mods_w_depend:
+		_dependencyCheck(modInfo, false, modInfo[0])
+	for modInfo in all_mods:
+		if modInfo.size() == 3 and not modInfo in active_mods:
+			modInfo.remove(0)
+	active_mods.sort_custom(self, "_compareScriptPriority")
+
+	for item in active_mods:
+		_boot_log("starting " + str(item[2].friendly_name))
+		var scriptInstance = item[0].new(self)
+		add_child(scriptInstance)
+		print("Loaded " + item[2].friendly_name)
+		_boot_log("loaded " + item[2].friendly_name)
+		item.remove(0)
+
+	_save_manifest_cache()
 
 
 func mark_launch_clean() -> void:
@@ -437,93 +488,7 @@ func _collect_mod_files_in_folder(modPathPrefix, zip_only=false):
 	dir.list_dir_end()
 
 
-# Load and run any ModMain.gd scripts which were present in mod ZIP files.
-# Attach the script instances to this singleton's scene to keep them alive.
-func _init_mods_async():
-	yield(get_tree(), "idle_frame")
-	var total = _modZipFiles.size()
-	var index = 0
-	for modFSPath in _modZipFiles:
-		index += 1
-		_set_boot_status("reading " + modFSPath.get_file(), _boot_percent(index - 1, total, 55, 88))
-		_set_boot_detail(modFSPath)
-		yield(get_tree(), "idle_frame")
-		if _abort_requested:
-			_boot_log("skipped by user while reading packages")
-			break
-		var modHash = _hash_file(modFSPath)
-		var files = _cached_manifest(modFSPath, modHash)
-		if files == null:
-			var gdunzip = GDUNZIP.new()
-			gdunzip.load(modFSPath)
-			files = gdunzip.files.keys()
-			_manifest_cache[modFSPath] = {"hash": modHash, "entries": files}
-			_manifest_dirty = true
-		for modEntryPath in files:
-			var modSubFolder = modEntryPath.rsplit('/')[0]
-			var modEntryName = modEntryPath.get_file().to_lower()
-			if modEntryName.begins_with('modmain') and modEntryName.ends_with('.gd'):
-				var metaRes = _checkMetadata(modSubFolder, files, modEntryPath)
-				if metaRes != null:
-					var modInfo = [metaRes[0], modHash, metaRes[1]]
-					modInfo[2].zip_path = modFSPath
-					var mod_identity = modSubFolder.replace("\\", "/").to_lower()
-					if mod_identity == "":
-						mod_identity = modInfo[2].name
-					if seen_mod_dirs.has(mod_identity):
-						_boot_log("skipping duplicate mod package: " + modFSPath.get_file())
-						continue
-					seen_mod_dirs[mod_identity] = true
-					zips_by_name[modInfo[2].name] = modFSPath
-					if knownMergedModNames.has(metaRes[1].name):
-						mergedModsDetected[metaRes[1].name] = true
-						hasMergedModInstalled = true
-						continue
-
-					all_mods.append(modInfo)
-					if modInfo[2].name in disabled_mod_names:
-						inactive_mods.append(modInfo)
-						modInfo.remove(0)
-						continue
-
-					if modInfo[2].requires == [""]:
-						modInfo[0] = ResourceLoader.load(modInfo[0])
-						if modInfo[2].overwrites:
-							mods_w_overwrites.append({"subfolder":modSubFolder, "priority": metaRes[1].priority, "hash": modHash})
-						active_mods.append(modInfo)
-					elif modInfo[2].requires != [""]:
-						_dependencyCheck(modInfo, true, modSubFolder)
-		yield(get_tree(), "idle_frame")
-
-	for modInfo in mods_w_depend:
-		_dependencyCheck(modInfo, false, modInfo[0])
-	for modInfo in all_mods:
-		if modInfo.size() == 3 and not modInfo in active_mods:
-			modInfo.remove(0)
-	active_mods.sort_custom(self, "_compareScriptPriority")
-
-	var mod_total = active_mods.size()
-	var mod_index = 0
-	_set_boot_status("starting " + str(mod_total) + " mods", 88)
-	yield(get_tree(), "idle_frame")
-	for item in active_mods:
-		mod_index += 1
-		_set_boot_status("starting " + item[2].friendly_name, _boot_percent(mod_index - 1, mod_total, 88, 99))
-		if _abort_requested:
-			_boot_log("skipped by user while starting mods")
-			for remaining in active_mods:
-				while remaining.size() == 3:
-					remaining.remove(0)
-			break
-		var scriptInstance = item[0].new(self)
-		add_child(scriptInstance)
-		print("Loaded " + item[2].friendly_name)
-		_boot_log("loaded " + item[2].friendly_name)
-		item.remove(0)
-
-	_save_manifest_cache()
-
-	_set_boot_status("applying character overwrites", 99)
+func _apply_mod_overwrites():
 	yield(get_tree(), "idle_frame")
 	mods_w_overwrites.sort_custom(self, "_compareOverwritePriority")
 	var doesExist = Directory.new()
