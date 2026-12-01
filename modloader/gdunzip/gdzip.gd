@@ -26,9 +26,14 @@ func open(path):
 	if _file != null:
 		return ERR_ALREADY_IN_USE
 	if !Engine.has_meta("gdzip_native_missing"):
-		_native = _Native.new()
-		if _native == null:
+		if _Native == null:
 			Engine.set_meta("gdzip_native_missing", true)
+		else:
+			var instance = _Native.new()
+			if typeof(instance) != TYPE_OBJECT or instance == null:
+				Engine.set_meta("gdzip_native_missing", true)
+			else:
+				_native = instance
 	if _native == null:
 		return ERR_UNAVAILABLE
 	_file = File.new()

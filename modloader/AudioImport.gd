@@ -34,8 +34,10 @@ static func wav_options(import_cfg):
 
 
 static func save_wav(source_path, dest_path, import_cfg):
+	if _Importer == null:
+		return false
 	var importer = _Importer.new()
-	if importer == null:
+	if typeof(importer) != TYPE_OBJECT or importer == null:
 		return false
 	var bytes = _read(source_path)
 	if bytes == null:

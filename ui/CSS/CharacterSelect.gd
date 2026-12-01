@@ -972,8 +972,10 @@ const TextureDecoder = preload("res://bin/GDTextureDecoder.gdns")
 const AudioImport = preload("res://modloader/AudioImport.gd")
 
 func _preload_textures(scene_path, mod_folder):
+	if TextureDecoder == null:
+		return []
 	var decoder = TextureDecoder.new()
-	if decoder == null:
+	if typeof(decoder) != TYPE_OBJECT or decoder == null:
 		return []
 
 	var pngs = []

@@ -41,9 +41,14 @@ var _native = null
 func _init():
 	if Engine.has_meta("gdunzip_native_missing"):
 		return
-	_native = _Native.new()
-	if _native == null:
+	if _Native == null:
 		Engine.set_meta("gdunzip_native_missing", true)
+		return
+	var instance = _Native.new()
+	if typeof(instance) != TYPE_OBJECT or instance == null:
+		Engine.set_meta("gdunzip_native_missing", true)
+		return
+	_native = instance
 
 
 func load(path):
