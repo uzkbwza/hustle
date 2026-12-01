@@ -11,6 +11,7 @@ const StyleListButton = preload("res://ui/CustomizationScreen/StyleListButton.gd
 var selected_style = null
 var selected_list_data := {}
 var aura_particles := []
+var aura_particle = null
 var character_limb_data := {}
 var _style_options := []
 var _random_options := []
@@ -97,12 +98,32 @@ func _add_random_option(text, list_data):
 	_random_options.append({"list": list_data})
 	_make_menu_button(text, random_items, self, "_on_random_option_pressed", idx)
 
+func _menu_width(items, screen) -> float:
+	var font = get_font("font")
+	var text_width = 0.0
+	for child in items.get_children():
+		if child is Button:
+			var child_font = child.get_font("font")
+			if child_font != null:
+				font = child_font
+			if font != null:
+				text_width = max(text_width, font.get_string_size(child.text).x)
+	var pad = 28.0
+	if items.get_child_count() > 0:
+		var sample = items.get_child(0)
+		if sample is Button:
+			var sb = sample.get_stylebox("normal")
+			if sb != null:
+				pad = max(pad, sb.get_minimum_size().x + 20.0)
+	var width = max(160.0, text_width + pad)
+	return min(width, max(120.0, screen.x - 16.0))
+
 func _place_menu(menu, items, button):
 	var layer = menu.get_parent()
 	var below = button.rect_global_position + Vector2(0, button.rect_size.y + 2)
 	var local = below - layer.rect_global_position
 	var screen = get_viewport().get_visible_rect().size
-	var width = max(160.0, style_buttons.rect_size.x + 24.0)
+	var width = _menu_width(items, screen)
 	var global_x = style_buttons.rect_global_position.x + style_buttons.rect_size.x * 0.5 - width * 0.5
 	local.x = clamp(global_x - layer.rect_global_position.x, -layer.rect_global_position.x, max(-layer.rect_global_position.x, screen.x - width - layer.rect_global_position.x))
 	menu.rect_position = local
@@ -174,6 +195,9 @@ func _on_style_selected(style):
 # Recreates the aura particles from selected_style. Doesn't touch shader
 # params — call _on_style_selected if you need a full reset.
 func _refresh_auras():
+	if is_instance_valid(aura_particle) and not aura_particle in aura_particles:
+		aura_particle.queue_free()
+	aura_particle = null
 	for p in aura_particles:
 		if is_instance_valid(p):
 			p.queue_free()
@@ -185,6 +209,8 @@ func _refresh_auras():
 		var particle = _create_display_particle(entry)
 		if particle != null:
 			aura_particles.append(particle)
+	if aura_particles.size() > 0:
+		aura_particle = aura_particles[0]
 
 func _create_display_particle(entry: Dictionary):
 	var settings = entry["settings"]
