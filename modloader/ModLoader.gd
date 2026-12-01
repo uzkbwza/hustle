@@ -23,6 +23,7 @@ var mods_w_missing_depend = {}
 var mods_w_load_errors = {}
 var mods_w_depend = []
 var zips_by_name = {}
+var seen_mod_dirs = {}
 var active = false
 
 var _mods_allowed = false
@@ -466,6 +467,13 @@ func _init_mods_async():
 				if metaRes != null:
 					var modInfo = [metaRes[0], modHash, metaRes[1]]
 					modInfo[2].zip_path = modFSPath
+					var mod_identity = modSubFolder.replace("\\", "/").to_lower()
+					if mod_identity == "":
+						mod_identity = modInfo[2].name
+					if seen_mod_dirs.has(mod_identity):
+						_boot_log("skipping duplicate mod package: " + modFSPath.get_file())
+						continue
+					seen_mod_dirs[mod_identity] = true
 					zips_by_name[modInfo[2].name] = modFSPath
 					if knownMergedModNames.has(metaRes[1].name):
 						mergedModsDetected[metaRes[1].name] = true
