@@ -13,6 +13,7 @@ const MOBILE_BAR_OPEN_ICON := preload("res://ui/ghostsettingsup.png")
 const MOBILE_BAR_CLOSED_ICON := preload("res://ui/ghostsettingsdown.png")
 const BOTTOM_BAR_HEIGHT := 152.0
 var _name_color_publish_timer: Timer
+var keep_clock = false
 
 signal singleplayer_started()
 signal multiplayer_started()
@@ -1729,7 +1730,8 @@ func id_to_action_buttons(player_id):
 	else:
 		return $"%P2ActionButtons"
 
-func init(game, keep_clock=false):
+
+func init(game):
 	forfeit_pressed = false
 	if !ReplayManager.playback:
 		$PostGameButtons.hide()

@@ -705,7 +705,8 @@ func setup_game_deferred(singleplayer, data):
 				ui_layer.set_turn_time(data.turn_time, timer_mode == "chess")
 		else:
 			ui_layer.start_timers()
-	ui_layer.init(game, Network.undo)
+	ui_layer.keep_clock = Network.undo
+	ui_layer.init(game)
 	if data.has("replay_challenge") and data.replay_challenge and data.get("restore_timers") and data.has("chess_timer_state"):
 		ui_layer.restore_chess_timer_state(data.chess_timer_state)
 	hud_layer.init(game)
