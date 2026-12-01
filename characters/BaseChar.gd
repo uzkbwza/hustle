@@ -390,6 +390,7 @@ var wall_slams = 0
 
 var counterhit_this_turn = false
 var guard_broken_this_turn = false
+var guard_break_in_progress = false
 var gained_whiff_meter = false
 
 var last_pos = null
@@ -1909,9 +1910,11 @@ func block_hitbox(hitbox, force_parry=false, force_block=false, ignore_guard_bre
 
 			start_throw_invulnerability()
 			if !projectile and !perfect_parry and  !last_turn_block and initiative:
-				if hitbox.guard_break and !ignore_guard_break and (!current_state().get_whiffed_block()) and opponent.can_guard_break():
+				if hitbox.guard_break and !ignore_guard_break and !guard_break_in_progress and (!current_state().get_whiffed_block()) and opponent.can_guard_break():
 					hitbox.damage_proration = Utils.int_max(hitbox.guard_break_proration, hitbox.damage_proration)
+					guard_break_in_progress = true
 					hit_by(hitbox, true)
+					guard_break_in_progress = false
 					if current_state().get("guard_broken") != null:
 						current_state().guard_broken = true
 						guard_broken_this_turn = true

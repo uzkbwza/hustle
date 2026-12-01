@@ -207,6 +207,7 @@ func reset_ghost():
 		player.ghost_got_hit = false
 		player.ghost_ready_tick = null
 		player.ghost_ready_set = false
+		player.set_color(Color("aca2ff") if player == p1 else Color("ff7a81"))
 		player.ghost_was_in_air = false
 		player.ghost_wrong_block = ""
 		player.ghost_projectile_parry = false

@@ -516,22 +516,24 @@ func play_enter_sfx():
 	enter_sfx_player.play()
 
 func setup_audio():
-	if host and host.is_ghost:
-		return
+	var ghost = host and host.is_ghost
 	if enter_sfx:
-		enter_sfx_player = _make_sfx_player(enter_sfx, enter_sfx_volume)
+		enter_sfx_player = _make_sfx_player(enter_sfx, enter_sfx_volume, ghost)
 
 	if sfx:
-		sfx_player = _make_sfx_player(sfx, sfx_volume)
+		sfx_player = _make_sfx_player(sfx, sfx_volume, ghost)
 
-func _make_sfx_player(stream: AudioStream, volume: float) -> VariableSound2D:
+func _make_sfx_player(stream: AudioStream, volume: float, ghost=false) -> VariableSound2D:
 	var player = VariableSound2D.new()
 	player.bus = "Fx"
 	player.stream = stream
 	player.volume_db = volume
 	player.pitch_variation = sfx_pitch_variation
-	player.override_same_sfx = override_same_sfx
-	player.override_same_wav = override_same_wav
+	player.override_same_sfx = override_same_sfx and !ghost
+	player.override_same_wav = override_same_wav and !ghost
+	if ghost:
+		player.stream = null
+		player.volume_db = -80.0
 	add_child(player)
 	return player
 
