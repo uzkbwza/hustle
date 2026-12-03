@@ -7,8 +7,8 @@ onready var sfx_nodes = {
 	2: [$"%RightSFX1", $"%RightSFX2"],
 }
 
-# global trim on per-character select sfx (~1/3 perceived loudness)
-const SELECT_SFX_TRIM_DB = -16.0
+# global trim on per-character select sfx (~1/2 perceived loudness)
+const SELECT_SFX_TRIM_DB = -10.0
 
 # currently unused, planned for use
 var swap_sides = false
