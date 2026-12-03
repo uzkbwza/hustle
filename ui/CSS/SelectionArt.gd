@@ -7,6 +7,9 @@ onready var sfx_nodes = {
 	2: [$"%RightSFX1", $"%RightSFX2"],
 }
 
+# global trim on per-character select sfx (~1/3 perceived loudness)
+const SELECT_SFX_TRIM_DB = -16.0
+
 # currently unused, planned for use
 var swap_sides = false
 
@@ -88,7 +91,7 @@ func set_sfx_data(id, sfx_data : Array):
 		used_sfx_node.pitch_scale_ = used_sfx_node.pitch_scale
 		used_sfx_node.pitch_variation = entry.get("pitch_variation", 0.1)
 		used_sfx_node.stream = entry.get("sfx", null)
-		used_sfx_node.volume_db = entry.get("volume_db", -10)
+		used_sfx_node.volume_db = entry.get("volume_db", -10) + SELECT_SFX_TRIM_DB
 		sfx_timer.wait_time = max(entry.get("delay", 0), 0.00001)
 		sfx_timer.start()
 		
