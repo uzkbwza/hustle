@@ -355,7 +355,7 @@ text = "start"
 
 [node name="ChallengeSound" type="AudioStreamPlayer" parent="."]
 stream = ExtResource( 7 )
-volume_db = -5.0
+volume_db = -21.0
 bus = "UI"
 
 [node name="BackButton" type="Button" parent="."]
