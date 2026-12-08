@@ -44,7 +44,11 @@ var charExColors = {} # will hold the dictionaries containing the extra colors o
 
 var loadThread # a thread that will be used to load characters so the game doesn't get completely stuck
 var loadThread2
+var _mods_finished = false
+var _mod_thread_done = false
+var _mod_signature = ""
 var currentlyLoading = false # remains true while a character is loading, used to prevent weird shit from happening
+var _files_to_delete = [] # files to delete on main thread (Directory not thread-safe in Godot 3.x)
 
 
 # Button vars #
@@ -63,6 +67,7 @@ onready var go_button = $"%GoButton"
 onready var selecting_label = $"%SelectingLabel"
 onready var h_box_container = $HBoxContainer
 onready var quit_button = $"%QuitButton"
+onready var chat_button = $"%ChatButton"
 
 
 
@@ -92,22 +97,35 @@ func _ready():
 	loading_text.show()
 	go_button.hide()
 	
+	$"%P1Display".connect("style_selected", self, "_on_style_selected", [1])
+	$"%P2Display".connect("style_selected", self, "_on_style_selected", [2])
+	
 	$"%GoButton".connect("pressed", self, "go")
 #	$"%ShowSettingsButton".connect("toggled", self, "_on_show_settings_toggled")
 	$"%QuitButton".connect("pressed", self, "quit")
+	$"%ChatButton".connect("pressed", self, "_on_chat_button_pressed")
+	if UIManager.is_connected("swiped_back", self, "_on_swiped_back"):
+		UIManager.disconnect("swiped_back", self, "_on_swiped_back")
+	UIManager.connect("swiped_back", self, "_on_swiped_back")
 	Network.connect("character_selected", self, "_on_network_character_selected")
+	UIManager.register_menu(self, [
+		$"%QuitButton",$"%GameSettingsPanelContainer",
+	])
 	Network.connect("match_locked_in", self, "_on_network_match_locked_in")
+	if not SteamLobby.is_connected("css_packet_received", self, "_on_css_packet_received"):
+		SteamLobby.connect("css_packet_received", self, "_on_css_packet_received")
 	var dir = Directory.new()
 
-	searchBar = load("res://cl_port/searchbar.tscn").instance()
-	searchBar.connect("text_entered", self, "on_searched")
+	searchBar = load("res://ui/CSS/BetterSearchBar.tscn").instance()
 
-	self.add_child(searchBar)
+	add_child(searchBar)
+	move_child(h_box_container, get_child_count() - 1)
 	# for retro compatibility reasons, copying PlayerInfo over from characters/ (5.0 onwards) to ui/ (4.10 and below)
 	if (dir.file_exists("res://characters/PlayerInfo.tscn") && !dir.file_exists("res://ui/PlayerInfo.tscn")):
 		var pi_scene = load("res://characters/PlayerInfo.tscn").instance()
 		ModLoader.saveScene(pi_scene, "res://ui/PlayerInfo.tscn")
 		pi_scene.queue_free()
+	# TriMay: I don't know why we're doing this... I mean I'm not touching it but I'm confused by it
 
 	#get headers
 	var h = File.new()
@@ -128,9 +146,20 @@ func _ready():
 	self.visible = false
 
 	Global.mods_loaded = false
-	loadThread2 = Thread.new()
-	loadThread2.start(self, "load_mods")
-#	load_mods()
+
+	var new_dir = Directory.new()
+	if (!new_dir.dir_exists("user://char_cache")):
+		new_dir.make_dir("user://char_cache")
+	var caches = ModLoader._get_all_files("user://char_cache", "pck")
+
+	_mod_signature = _mod_cache_signature(ModLoader._modZipFiles, caches)
+	if Global.mod_import_cache.get("signature", "") == _mod_signature:
+		_apply_cached_mods(Global.mod_import_cache)
+		_mod_thread_done = true
+		call_deferred("on_mods_load_finished")
+	else:
+		loadThread2 = Thread.new()
+		loadThread2.start(self, "load_mods", caches)
 
 	yield(self, "mods_loaded")
 
@@ -144,55 +173,128 @@ func _ready():
 	go_button.show()
 	loading_text.hide()
 
-func load_mods():
-	var dir = Directory.new()
+
+
+func _on_style_selected(style, player_id):
+	$SelectionArt.apply_style(player_id, style)
+
+
+
+func _mod_cache_signature(zips, caches: Array) -> String:
+	var zip_paths = []
+	for zip in zips:
+		zip_paths.append(str(zip))
+	zip_paths.sort()
+	var cache_paths = caches.duplicate()
+	cache_paths.sort()
+	return PoolStringArray(zip_paths).join("|") + "::" + PoolStringArray(cache_paths).join("|")
+
+
+func _apply_cached_mods(cache: Dictionary) -> void:
+	hash_to_folder = cache.get("hash_to_folder", {})
+	hash_folders = cache.get("hash_folders", {})
+	server_folders = cache.get("server_folders", {})
+	serverMods = cache.get("serverMods", [])
+	Network.hash_to_folder = cache.get("network_hash_to_folder", {})
+	charPackages = cache.get("charPackages", {})
+	_files_to_delete = []
+
+
+func load_mods(caches: Array):
 	hash_to_folder = {}
+	hash_folders = {}
+	server_folders = {}
 	serverMods = []
 	Network.hash_to_folder = {}
-	if (!dir.dir_exists("user://char_cache")):
-		dir.make_dir("user://char_cache")
 	charPackages = {}
-	var caches = ModLoader._get_all_files("user://char_cache", "pck") # format: [mod name]-[author name]-[mod hash]-[game version].pck
-	var time = Time.get_ticks_msec()
+	var total = ModLoader._modZipFiles.size()
+	var done = 0
 	for zip in ModLoader._modZipFiles:
 		Global.loading_character = str(zip).split("/")[-1]
-		var gdunzip = load("res://modloader/gdunzip/gdunzip.gd").new()
-		gdunzip.load(zip)
-		var folder = ""
-		for modEntryPath in gdunzip.files:
-			if (modEntryPath.find(".import") == -1):
-				folder = "res://" + modEntryPath.rsplit("/")[0]
-				break
-		var hashy = ModLoader._hash_file(zip)
-		hash_to_folder[hashy] = folder
-		Network.hash_to_folder[hashy] = folder
+		Global.loading_progress = str(done + 1) + " / " + str(total)
+		_load_mod_zip(zip, caches)
+		done += 1
+	Global.loading_progress = str(total) + " / " + str(total)
+	_mod_thread_done = true
+	call_deferred("on_mods_load_finished")
+
+
+func _load_mod_zip(zip, caches):
+	var gdunzip = load("res://modloader/gdunzip/gdunzip.gd").new()
+	if !gdunzip.load(zip):
+		print("Mod is not a readable zip: " + str(zip))
+		return
+	var hashy = ModLoader._hash_file(zip)
+	var folders = _zip_mod_folders(gdunzip.files)
+	if folders.empty() or folders[0] == "":
+		print("No mod folder in zip: " + str(zip))
+		return
+	hash_to_folder[hashy] = folders[0]
+	hash_folders[hashy] = folders
+	Network.hash_to_folder[hashy] = PoolStringArray(folders).join(", ") # shown when mod lists differ
+	for folder in folders:
 		var md = ModLoader._readMetadata(folder + "/_metadata")
-		if (md == null):
+		if typeof(md) != TYPE_DICTIONARY:
+			continue
+		if !md.has("name") or !md.has("author"):
+			print("Metadata missing name or author in " + str(zip))
 			continue
 		var is_serverSided = true
 		if md.has("client_side"):
 			if md["client_side"]:
 				is_serverSided = false
 		if is_serverSided:
-			serverMods.append(hashy)
+			if !(hashy in serverMods):
+				serverMods.append(hashy)
+			server_folders[folder] = true
+		var cache_name = _char_cache_name(md, hashy)
 		for f in caches:
 			var fName = f.replace("user://char_cache/", "")
-			if fName.find(md.name.validate_node_name()) == 0 && fName.find(md.author.validate_node_name()) != -1:
-				if fName.find(hashy) == -1 || fName.find(clVersion.validate_node_name()) == -1:
-					dir.remove(f)
-				else:
-					charPackages[md.name] = f
-		var new_time = Time.get_ticks_msec()
-#		if new_time - time >= 16:
-#		yield(get_tree(), "idle_frame")
-	call_deferred("on_mods_load_finished")
-	
+			if fName == cache_name:
+				charPackages[md.name] = f
+			elif _is_char_cache_of(fName, md):
+				# Collect files to delete on main thread (Directory not thread-safe in Godot 3.x)
+				_files_to_delete.append(f)
+
 
 func on_mods_load_finished():
+	if _mods_finished:
+		return
+	_mods_finished = true
+	Global.loading_character = ""
+	Global.loading_progress = ""
+	Global.mod_import_cache = {
+		"signature": _mod_signature,
+		"hash_to_folder": hash_to_folder,
+		"hash_folders": hash_folders,
+		"server_folders": server_folders,
+		"serverMods": serverMods,
+		"network_hash_to_folder": Network.hash_to_folder,
+		"charPackages": charPackages,
+	}
 	emit_signal("mods_loaded")
-#	if is_instance_valid(loadThread2):
+
+func force_finish_mods(reason):
+	if _mods_finished:
+		return
+	_mods_finished = true
+	printerr("Forcing mod load to finish: " + str(reason))
+	Global.loading_character = ""
+	Global.loading_progress = ""
+	emit_signal("mods_loaded")
+
+func _join_mod_thread():
+	if loadThread2 == null or !_mod_thread_done:
+		return
 	loadThread2.wait_to_finish()
-	pass
+	loadThread2 = null
+	var dir = Directory.new()
+	for f in _files_to_delete:
+		if dir.file_exists(f):
+			dir.remove(f)
+	_files_to_delete.clear()
+
+
 
 func _on_network_character_selected(player_id, character, style=null):
 	selected_characters[player_id] = character
@@ -204,6 +306,8 @@ func _on_network_character_selected(player_id, character, style=null):
 		if Network.is_host():
 			Network.rpc_("send_match_data", get_match_data())
 
+
+
 func _on_network_match_locked_in(match_data):
 	network_match_data = match_data
 	if SteamLobby.LOBBY_ID != 0 and SteamLobby.OPPONENT_ID != 0:
@@ -213,10 +317,45 @@ func _on_network_match_locked_in(match_data):
 	loadThread = Thread.new()
 	loadThread.start(self, "net_async_loadOtherChar")
 
+
+
 func reset():
+	$SelectionArt.reset()
+	apply_selection_art_setting()
+	_hide_chat()
 	hide()
 
+func _on_chat_button_pressed():
+	if get_parent() == null:
+		return
+	var chat = get_parent().get_node_or_null("%ChatWindow")
+	if chat == null:
+		return
+	if chat.visible:
+		chat.hide()
+		chat.unfocus_line_edit()
+	else:
+		chat.show()
+		chat.raise()
+		chat.line_edit_focus()
+
+func _hide_chat():
+	if get_parent() == null:
+		return
+	var chat = get_parent().get_node_or_null("%ChatWindow")
+	if chat != null:
+		chat.hide()
+		chat.unfocus_line_edit()
+
+func apply_selection_art_setting():
+	$SelectionArt.apply_visibility_setting()
+
+
+
+
 func init(singleplayer=true):
+	$SelectionArt.reset()
+	apply_selection_art_setting()
 	show()
 	emit_signal("opened")
 	loadingLabel_vanish()
@@ -232,6 +371,12 @@ func init(singleplayer=true):
 	$"%GoButton".disabled = true
 	$"%GoButton".show()
 	self.singleplayer = singleplayer
+	$"%ChatButton".visible = !singleplayer
+	if singleplayer:
+		_hide_chat()
+	if !singleplayer and Network.multiplayer_active and !Network.steam:
+		var hex = Global.get_name_color().to_html(false) if Global.has_name_color() else ""
+		Network.rpc_("sync_name_color", [Network.player_id, hex])
 	$"%GameSettingsPanelContainer".init(singleplayer)
 #	$"%GameSettingsPanelContainer".singleplayer = singleplayer
 #	$"%P2Display".set_enabled(singleplayer)
@@ -269,7 +414,7 @@ func init(singleplayer=true):
 			$"%P2Display".load_last_style()
 		$"%GoButton".hide()
 	else:
-		$"%P2Display".load_style_button.save_style = false
+		$"%P2Display".save_style = false
 	$"%P1Display".load_last_style()
 	pressed_button = null
 	buttons = []
@@ -284,6 +429,7 @@ func init(singleplayer=true):
 		else:
 			continue
 		$"%CharacterButtonContainer".add_child(button)
+		UIManager.register_menu(self, [button])
 #		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 #		var character = button.character_scene.instance()
 		button.text = name
@@ -293,24 +439,55 @@ func init(singleplayer=true):
 			button.connect("mouse_entered", self, "_on_button_mouse_entered", [button])
 		$ButtonSoundPlayer.add_container($"%CharacterButtonContainer")
 		$ButtonSoundPlayer.setup()
-	_on_button_mouse_entered(buttons[0])
-	
+	if !buttons.empty():
+		_on_button_mouse_entered(buttons[0])
+
+
+
 func get_character_data(button):
 	var data = {}
 	var scene = button.character_scene.instance()
 	data["name"] = scene.name
 	scene.free()
 	return data
-#
-#func get_display_data(button):
-#	var data = {}
-#	var scene = button.character_scene.instance()
-#	data["name"] = scene.name
-#	data["portrait"] = scene.character_portrait
-#	data["extra_color_1"] = scene.extra_color_1
-#	data["extra_color_2"] = scene.extra_color_2
-#	scene.free()
-#	return data
+
+
+
+func get_portrait_data(button):
+	var data = {}
+	var scene = button.character_scene.instance()
+	data["border_portrait"] = null
+	data["border_background"] = null
+	data["use_custom_default_extra"] = false
+	data["custom_default_extra_1"] = Color.white
+	data["custom_default_extra_2"] = Color.white
+	data["select_sfx"] = []
+	if "border_portrait" in scene:
+		data["border_portrait"] = scene.border_portrait
+		data["border_background"] = scene.border_background
+		data["use_custom_default_extra"] = scene.use_custom_unstyled_potrait_colors
+		data["custom_default_extra_1"] = scene.unstyled_portrait_extra_1
+		data["custom_default_extra_2"] = scene.unstyled_portrait_extra_2
+		if scene.select_sfx_1 != null:
+			data["select_sfx"].append({
+				"sfx": scene.select_sfx_1,
+				"delay": scene.select_sfx_1_delay_sec,
+				"volume_db": scene.select_sfx_1_vol_db,
+				"base_pitch": scene.select_sfx_1_base_pitch,
+				"pitch_variation": scene.select_sfx_1_pitch_variation,
+			})
+		if scene.select_sfx_2 != null:
+			data["select_sfx"].append({
+				"sfx": scene.select_sfx_2,
+				"delay": scene.select_sfx_2_delay_sec,
+				"volume_db": scene.select_sfx_2_vol_db,
+				"base_pitch": scene.select_sfx_2_base_pitch,
+				"pitch_variation": scene.select_sfx_2_pitch_variation,
+			})
+	scene.free()
+	return data
+
+
 
 func get_display_data(button):
 	var data = {}
@@ -359,52 +536,58 @@ func display_character(id, data):
 	var display = $"%P1Display" if id == 1 else $"%P2Display"
 	display.load_character_data(data)
 
-#func _on_button_pressed(button):
-#	for button in buttons:
-#		button.set_pressed_no_signal(false)
-##	button.set_pressed_no_signal(true)
-#	var data = get_character_data(button)
-#	var display_data = get_display_data(button)
-#	display_character(current_player, display_data)
-#	selected_characters[current_player] = data
-#	if singleplayer and current_player == 1:
-#		current_player = 2
-#		$"%SelectingLabel".text = "P2 SELECT YOUR CHARACTER"
-#		$"%SelectingLabel".modulate = Color.red
-#	else:
-#		for button in buttons:
-#			button.disabled = true
-#		if singleplayer:
-#			$"%GoButton".disabled = false
-#	if !singleplayer:
-#		Network.select_character(data, $"%P1Display".selected_style if current_player == 1 else $"%P2Display".selected_style)
+
 
 func _on_button_pressed(button):
 	if btt_disableTimer > 0 or currentlyLoading:
 		button.set_pressed_no_signal(false)
 		return
-	var miss = []
+	#var miss = []
+	$SelectionArt.animate_reveal(current_player)
+	$SelectionArt.animate_load_started(current_player)
+	$SelectionArt.set_portrait(current_player, null)
+	$SelectionArt.set_background(current_player, null)
+
 	if (isCustomChar(button.name)):
-		loadThread = Thread.new()
-		loadThread.start(self, "async_loadButtonChar", button)
+		loadingText = "Loading " + getCharName(button.name) + " scene..."
+		loadingLabel_start()
+		start_char_load(name_to_index[button.name], false, button)
 	else:
 		buffer_select(button)
 
 	for button in buttons:
 		button.set_pressed_no_signal(false)
 
+
+
+func _on_swiped_back():
+	for path in ["%P1Display/MenuLayer/StyleMenu", "%P1Display/MenuLayer/RandomMenu", "%P2Display/MenuLayer/StyleMenu", "%P2Display/MenuLayer/RandomMenu"]:
+		var menu = get_node_or_null(path)
+		if menu != null and menu.visible:
+			menu.hide()
+			return
+	quit()
+
 func quit():
+	if not visible: return
+	_hide_chat()
+	var was_online = Network.multiplayer_active
+	var return_direct = Network.direct_connect
 	if Network.multiplayer_active:
+		if !Network.steam and !Network.direct_connect:
+			Network.leave_match()
 		Network.stop_multiplayer()
-#	if SteamLobby.LOBBY_ID != 0:
+	if was_online and !Network.steam:
+		Global.return_to_multiplayer = true
+		Global.return_to_multiplayer_direct = return_direct
 	SteamLobby.quit_match()
 	Global.reload()
 
 func get_match_data():
 	if singleplayer:
 		selected_styles = {
-			1: $"%P1Display".selected_style,
-			2: $"%P2Display".selected_style
+			1: $"%P1Display".get_style_for_match(randi()),
+			2: $"%P2Display".get_style_for_match(randi())
 		}
 	var data = {
 		"singleplayer": singleplayer,
@@ -418,18 +601,31 @@ func get_match_data():
 	
 	if SteamLobby.LOBBY_ID != 0 and SteamLobby.MATCH_SETTINGS:
 		data.merge(SteamLobby.MATCH_SETTINGS)
+	elif !Network.steam and Network.multiplayer_active and !Network.is_host() and !Network.relay_match_settings.empty():
+		data.merge(Network.relay_match_settings)
 	else:
 		data.merge($"%GameSettingsPanelContainer".get_data())
 	return data
 
 func go():
 	if !singleplayer:
+		var latest = {}
+		if !Network.steam:
+			if Network.is_host():
+				latest = $"%GameSettingsPanelContainer".get_data()
+			elif !Network.relay_match_settings.empty():
+				latest = Network.relay_match_settings
+		if !latest.empty():
+			network_match_data = network_match_data.duplicate(true)
+			network_match_data.merge(latest, true)
 		emit_signal("match_ready", network_match_data)
 	else:
 		emit_signal("match_ready", get_match_data())
 	hide()
 
 func _process(delta):
+	if loadThread2 != null and _mods_finished:
+		_join_mod_thread()
 	Global.css_open = visible
 	if !loaded_mods:
 		return
@@ -458,9 +654,8 @@ func _process(delta):
 		createdButtons = true
 
 	var btts = bttContainer.get_children()
-
-	go_button.rect_position.y = 177 + min(bttContainer.rect_size.y, scroll_container.rect_size.y)
-
+	
+	
 	if (btt_disableTimer > 0):
 		btt_disableTimer -= delta * 60
 		btt_disableTimer = max(btt_disableTimer, 0)
@@ -475,13 +670,18 @@ func _process(delta):
 			b.disabled = true
 
 	var connected = SteamLobby.connected()
+	var custom_allowed = true
+	if connected:
+		custom_allowed = SteamLobby.LOBBY_CHARLOADER_ENABLED
+	elif Network.multiplayer_active and !Network.steam:
+		custom_allowed = Network.charloader_enabled
 	for j in len(btts):
 		var b = btts[j]
 		if isCustomChar(b.name):
-			b.visible = (connected and SteamLobby.LOBBY_CHARLOADER_ENABLED) or !connected
+			b.visible = custom_allowed
 			
 
-	searchBar.visible = $ScrollContainer.get_v_scrollbar().is_visible_in_tree()
+	# searchBar.visible = $ScrollContainer.get_v_scrollbar().is_visible_in_tree()
 
 	
 	$"%QuitButton".disabled = currentlyLoading
@@ -540,10 +740,42 @@ func folder_to_name(_folder): # having the names as keys and the folders as valu
 	return dict_findKey(name_to_folder, _folder)
 
 func folder_to_hash(_folder): # same here, there might be multiple .zip files that have the same mod folder name
+	for h in hash_folders:
+		if _folder in hash_folders[h]:
+			return h
 	return dict_findKey(hash_to_folder, _folder)
+
+# A zip can hold several mods, each in its own folder. hash_to_folder keeps the
+# first one (what it always held); hash_folders has all of them.
+var hash_folders = {} # zip hash -> mod folders in that zip, in zip order
+var server_folders = {} # mod folders whose mod is server-sided
+
+# The top-level folders of a zip that have a _metadata file, in zip order. If
+# none do, the first folder, as before (it's then skipped for having no metadata).
+func _zip_mod_folders(files):
+	var first = ""
+	var folders = []
+	for path in files:
+		if path.find(".import") != -1:
+			continue
+		var folder = "res://" + path.rsplit("/")[0]
+		if first == "":
+			first = folder
+		if !(folder in folders) and files.has(folder.trim_prefix("res://") + "/_metadata"):
+			folders.append(folder)
+	if folders.empty() and first != "":
+		folders.append(first)
+	return folders
+
+# Whether zip `h` has mod folder `folder`.
+func _hash_has_folder(h, folder):
+	if hash_folders.has(h):
+		return folder in hash_folders[h]
+	return hash_to_folder.has(h) and hash_to_folder[h] == folder
 
 func loadingLabel_start():
 	retract_loaded = false
+	labelTimer = 0
 	loadingLabel.percent_visible = 1
 
 func loadingLabel_vanish():
@@ -609,6 +841,7 @@ func addCharButton(_name, _charPath, _bttName = ""):
 		# create the button
 		var char_button = load("res://ui/CSS/CharacterButton.tscn").instance()
 		bttContainer.add_child(char_button)
+		UIManager.register_menu(self, [char_button])
 		char_button.text = curBttName
 		char_button.name = curFighter
 		
@@ -631,6 +864,7 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 	update_fighter_vars(_name, _charPath, _bttName)
 
 	if (curFighter in loadedChars):
+		currentlyLoading = false
 		return []
 
 	loadingLabel_start() # little message at the corner of the screen that shows up saying "Character Loaded"
@@ -641,39 +875,178 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 	
 	loadingText = "Loading " + getCharName(displayName) + " scene..."
 
-	# loading the scene. if there's missing files, the scene isn't loaded and a list shows up on screen
-	# the scene is edited, the node name gets updated
-	var char_scene
-	if (miss == []):
-		var packed = load(_charPath)
-		char_scene = packed.instance() if packed else null
-		if char_scene == null:
-			# Validation passed but instance still failed — treat as broken.
-			miss = ["scene at " + _charPath + " failed to instance"]
-			errorMessage[curFighter] = "ERROR - scene failed to load:\n" + _charPath
-		else:
-			char_scene.name = curFighter
-	else:
+	if (miss != []):
 		errorMessage[curFighter] = "ERROR - these files are missing:"
 		for f in miss:
 			errorMessage[curFighter] += "\n" + f
-
-	if miss == []:
-		ModLoader.saveScene(char_scene, _charPath)
-		char_scene.queue_free()
-
-	# update the button's character scene
-	bttContainer.get_node(curFighter).character_scene = load(_charPath)
-	
-	if (miss != []):
 		loadingLabel_stop()
 		return miss
 
-	loadedChars.append(curFighter)
-	Global.name_paths[curFighter] = _charPath
+	var _textures = _preload_textures(_charPath, curModFolder)
+	_loaded_char_packed = load(_charPath)
+	_loaded_char_path = _charPath
+	if _loaded_char_packed == null:
+		errorMessage[curFighter] = "ERROR - scene failed to load:\n" + _charPath
+		loadingLabel_stop()
+		return [_charPath]
+	return []
 
-	return miss
 
+var _loaded_char_packed = null
+var _loaded_char_path = ""
+var _load_queue = []
+var _load_worker_done = true
+var _load_finishes_pending = 0
+
+func start_char_load(index, hideName = false, button = null):
+	_load_queue.append([index, hideName, button])
+	if loadThread != null and loadThread.is_active():
+		if not _load_worker_done:
+			return
+		loadThread.wait_to_finish()
+	_load_worker_done = false
+	loadThread = Thread.new()
+	loadThread.start(self, "_load_queue_worker", null)
+
+func loads_settled():
+	return _load_queue.size() == 0 and _load_worker_done and _load_finishes_pending == 0
+
+func _load_queue_worker(_unused):
+	while true:
+		if _load_queue.size() == 0:
+			_loaded_char_packed = null
+			_load_worker_done = true
+			if _load_queue.size() == 0:
+				return
+			_load_worker_done = false
+		var job = _load_queue.pop_front()
+		var miss = loadListChar(job[0], job[1])
+		var loaded_scene = null
+		if miss == []:
+			loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
+		_load_finishes_pending += 1
+		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter)
+
+func _finish_char_load(button, miss, loaded_scene, char_path, fighter):
+	if button != null:
+		_on_button_mouse_entered(button)
+	_update_import_warning()
+	if miss == []:
+		var target = button
+		if target == null and bttContainer.has_node(fighter):
+			target = bttContainer.get_node(fighter)
+		if loaded_scene != null and target != null:
+			target.character_scene = loaded_scene
+		if loaded_scene != null and not (fighter in loadedChars):
+			loadedChars.append(fighter)
+			Global.name_paths[fighter] = char_path
+		if button != null:
+			buffer_select(button)
+			loadingText = getCharName(button.name) + " Loaded"
+	loadingLabel_vanish()
+	currentlyLoading = false
+	_load_finishes_pending -= 1
+
+func _instance_loaded_char(packed, char_path, fighter):
+	if packed == null or char_path == "" or fighter in loadedChars:
+		return null
+	var char_scene = packed.instance()
+	if char_scene == null:
+		return null
+	char_scene.name = fighter
+	var scene = ModLoader.saveScene(char_scene, char_path)
+	char_scene.queue_free()
+	return scene
+
+
+const IMPORT_THREADS = 6
+const IMPORT_THREADS_MOBILE = 3
+
+const TEXTURE_BATCH_BYTES = 256 * 1024 * 1024
+const TEXTURE_BATCH_BYTES_MOBILE = 64 * 1024 * 1024
+const TEXTURE_THREADS = 8
+const TEXTURE_THREADS_MOBILE = 4
+
+# preload, not load(), so exports that only include used resources keep these
+const TextureDecoder = preload("res://bin/GDTextureDecoder.gdns")
+const AudioImport = preload("res://modloader/AudioImport.gd")
+
+func _preload_textures(scene_path, mod_folder):
+	if TextureDecoder == null:
+		return []
+	var decoder = TextureDecoder.new()
+	if typeof(decoder) != TYPE_OBJECT or decoder == null:
+		return []
+
+	var pngs = []
+	var seen = {scene_path: true}
+	var todo = [scene_path]
+	while !todo.empty():
+		for dep in ResourceLoader.get_dependencies(todo.pop_back()):
+			dep = dep.split("::")[0]
+			if seen.has(dep):
+				continue
+			seen[dep] = true
+			if dep.get_extension() == "png":
+				if dep.begins_with(mod_folder + "/") and !ResourceLoader.has_cached(dep):
+					pngs.append(dep)
+			elif dep.get_extension() in ["tscn", "tres", "scn", "res"]:
+				todo.append(dep)
+
+	var max_batch = TEXTURE_BATCH_BYTES_MOBILE if Global.is_mobile_device else TEXTURE_BATCH_BYTES
+	var threads = int(clamp(OS.get_processor_count() - 1, 1, TEXTURE_THREADS_MOBILE if Global.is_mobile_device else TEXTURE_THREADS))
+	var textures = []
+	var batch = []
+	var batch_bytes = 0
+	for png in pngs:
+		var stex_path = ""
+		if _import_index != null:
+			stex_path = _import_index.get(png + ".import", "")
+		else:
+			var import_file = ConfigFile.new()
+			if import_file.load(png + ".import") != OK:
+				continue
+			stex_path = import_file.get_value("remap", "path", "")
+		if typeof(stex_path) != TYPE_STRING:
+			continue
+		var f = File.new()
+		if stex_path == "" or f.open(stex_path, File.READ) != OK:
+			continue
+		var header = f.get_buffer(32)
+		var data_format = header[16] | header[17] << 8 | header[18] << 16 | header[19] << 24 if header.size() == 32 else 0
+		var mipmaps = header[20] | header[21] << 8 | header[22] << 16 | header[23] << 24 if header.size() == 32 else 0
+		if (data_format & (3 << 20)) == 0 or mipmaps != 1 or header[6] | header[7] | header[10] | header[11] != 0:
+			f.close()
+			continue
+		f.seek(0)
+		var stex = f.get_buffer(f.get_len())
+		f.close()
+		batch.append([png, stex])
+		batch_bytes += (stex[4] | stex[5] << 8) * (stex[8] | stex[9] << 8) * 4
+		if batch_bytes >= max_batch:
+			_decode_texture_batch(decoder, batch, textures, threads)
+			batch = []
+			batch_bytes = 0
+	_decode_texture_batch(decoder, batch, textures, threads)
+	return textures
+
+func _decode_texture_batch(decoder, batch, textures, threads):
+	if batch.empty():
+		return
+	var files = []
+	for entry in batch:
+		files.append(entry[1])
+	var decoded = decoder.decode_stex(files, threads)
+	for i in decoded.size():
+		var d = decoded[i]
+		if d == null:
+			continue
+		var image = Image.new()
+		image.create_from_data(d[0], d[1], false, d[2], d[3])
+		var texture = ImageTexture.new()
+		texture.create_from_image(image, d[4])
+		texture.take_over_path(batch[i][0])
+		textures.append(texture)
 
 ## Button functions ##
 
@@ -687,59 +1060,57 @@ func getButtonHeight(_divisions):
 			h = 140 / _divisions
 	return h
 
+
+
 func updateButtonHeight(_divisions):
-#	var height = getButtonHeight(_divisions)
-#	var btt_scene = load("res://ui/CSS/CharacterButton.tscn").instance()
-#	btt_scene.set_custom_minimum_size(Vector2(60, height))
-#	ModLoader.saveScene(btt_scene, "res://ui/CSS/CharacterButton.tscn")
-#
-#	var r = self.get_node("%CharacterButtonContainer")
-##	var btts = r.get_children()
-##	for b in btts:
-##		b.set_custom_minimum_size(Vector2(60, 0))
-##		b.set_size(Vector2(60, height))
-#	r.set_size(Vector2(300, height))
+	# There was a bunch of commented out code here
+	# (depricated, kept for mod compatibility)
 	pass
 
-func async_loadButtonChar(button):
-	var miss = loadListChar(name_to_index[button.name])
-	_on_button_mouse_entered(button)
-	_update_import_warning()
 
-	if (miss == []):
-		buffer_select(button)
-	loadingText = getCharName(button.name) + " Loaded"
-	loadingLabel_vanish()
-	currentlyLoading = false
 
 func _update_import_warning():
 	if !importWarningLabel:
 		return
 	var keys = []
 	for k in errorMessage.keys():
-		if !(k in keys):
-			keys.append(k)
+		var txt = k
+		if $"%CharacterButtonContainer".has_node(k):
+			txt = $"%CharacterButtonContainer".get_node(k).text
+		if !(txt in keys):
+			keys.append(txt)
 	for k in importWarnings.keys():
-		if !(k in keys):
-			keys.append(k)
+		var txt = k
+		if $"%CharacterButtonContainer".has_node(k):
+			txt = $"%CharacterButtonContainer".get_node(k).text
+		if !(txt in keys):
+			keys.append(txt)
 	if keys.empty():
 		importWarningLabel.text = ""
 		return
-	var joined = ""
-	var first = true
-	for n in keys:
-		if !first:
-			joined += ", "
-		joined += n
-		first = false
-	importWarningLabel.text = "[!] Broken imports: " + joined + "  --  modder, fix your .import files. user: try Options > Delete Character Cache"
+	var joined = ",".join(keys)
+	
+	importWarningLabel.text = "[!] Broken imports (user: try Options > Delete Character Cache / modder: fix your .import files): " + joined
 
 # this function encapsulates character selection, to be called either when a character finishes loading or when pressing a base character button
 func buffer_select(button):
 	var data = get_character_data(button)
+	var portrait_data = get_portrait_data(button)
 	var display_data = get_display_data(button)
+	
 	display_character(current_player, display_data)
 	selected_characters[current_player] = data
+	
+	portrait_data["use_extra_color_1"] = display_data.get("use_extra_color_1", false)
+	portrait_data["extra_color_1"] = display_data.get("extra_color_1", Color.magenta)
+	portrait_data["use_extra_color_2"] = display_data.get("use_extra_color_2", false)
+	portrait_data["extra_color_2"] = display_data.get("extra_color_2", Color.magenta)
+	
+	$SelectionArt.animate_load_done(current_player)
+	$SelectionArt.set_portrait(current_player, portrait_data["border_portrait"])
+	$SelectionArt.set_background(current_player, portrait_data["border_background"])
+	$SelectionArt.set_sfx_data(current_player, portrait_data["select_sfx"])
+	$SelectionArt.set_style_params(current_player, portrait_data)
 	
 	if singleplayer and current_player == 1:
 		current_player = 2
@@ -751,7 +1122,8 @@ func buffer_select(button):
 		if singleplayer:
 			$"%GoButton".disabled = false
 	if not singleplayer:
-		Network.select_character(data, $"%P1Display".selected_style if current_player == 1 else $"%P2Display".selected_style)
+		var match_style = $"%P1Display".get_style_for_match(randi()) if current_player == 1 else $"%P2Display".get_style_for_match(randi())
+		Network.select_character(data, match_style)
 
 # as of update 3.3, this function gets called on _process. hopefully in the future this can be added onto another init function
 func createButtons():
@@ -780,6 +1152,7 @@ func createButtons():
 		var button = preload("res://ui/CSS/CharacterButton.tscn").instance()
 		button.character_scene = charInfo[0]
 		$"%CharacterButtonContainer".add_child(button)
+		UIManager.register_menu(self, [button])
 		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 		button.text = charInfo[1]
 	
@@ -809,18 +1182,11 @@ var createdButtons = false
 var buffer_go = false
 
 func on_searched(text):
-	var btts = bttContainer.get_children()
-	for j in len(btts):
-		var b = btts[j]
-		if (!b.is_visible()):
-			continue
+	# Now handled by BetterSearchBar
+	# (depricated, kept for mod compatibility)
+	pass
 
-		# set buttons positions when theres more than 1 row (sorry for the bullshit formula)
-		var searchFound = (b.text.to_lower().find(text.to_lower()) != -1 or searchBar.text == "")
 
-		if searchFound:
-
-			b.grab_focus()
 
 ## General helper functions ##
 #
@@ -829,12 +1195,15 @@ func on_searched(text):
 
 func textureGet(imagePath):
 	var image = Image.new()
-	var err = image.load(imagePath)
-	if err != OK:
-		return 0
-	var tex = ImageTexture.new()
-	tex.create_from_image(image, 0)
-	return tex
+	if image.load(imagePath) == OK:
+		var tex = ImageTexture.new()
+		tex.create_from_image(image, 0)
+		return tex
+	if ResourceLoader.exists(imagePath):
+		var imported = load(imagePath)
+		if imported is Texture:
+			return imported
+	return 0
 
 func isCustomChar(_name):
 	return _name.find("F-") == 0
@@ -845,13 +1214,19 @@ func getCharName(_fullName):
 	return _fullName
 
 func retro_charName(_name):
-	if (_name in name_to_index.keys()):
+	if _name in name_to_index:
 		return _name
 	var realName = getCharName(_name)
 	for k in name_to_index.keys():
 		if getCharName(k) == realName:
 			return k
-	return name_to_index.keys()[0]
+	return ""
+
+func char_index_for(_name):
+	var index = name_to_index.get(_name)
+	if index == null:
+		index = name_to_index.get(retro_charName(_name))
+	return index
 
 func createLabel(_text, _name, _x, _y, _from = self):
 	var label = Label.new()
@@ -868,7 +1243,12 @@ func net_async_loadOtherChar():
 	for c in selected_characters.values():
 		if (c != null):
 			if (isCustomChar(c.name)):
-				loadListChar(name_to_index[c.name], true)
+				var miss = loadListChar(name_to_index[c.name], true)
+				var loaded_scene = null
+				if miss == []:
+					loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
+				_load_finishes_pending += 1
+				call_deferred("_finish_char_load", null, miss, loaded_scene, _loaded_char_path, curFighter)
 				loadingText = "Character Loaded"
 				loadingLabel_vanish()
 				currentlyLoading = false
@@ -888,45 +1268,78 @@ func net_startMatch():
 	net_sendPacket("go_button_pressed")
 	#Network.rpc_("go_button_pressed")
 
+func _on_css_packet_received(packet_name):
+	if packet_name == "go_button_activate":
+		if Network.is_host() and not singleplayer:
+			enable_online_go = true
+			if $"%GoButton".visible:
+				$"%GoButton".disabled = false
+	elif packet_name == "go_button_pressed":
+		buffer_go = true
+
 func net_updateModLists():
 	Network.normal_mods = []
 	Network.char_mods = []
+	Network.normal_folders = []
+	Network.char_folders = []
 #	Network.generated_modlist = true
 	var i = 0
+	var zips_done = {}
 	for mod in ModLoader.active_mods:
-		if hash_to_folder[mod[0]] in ModLoader.charFolders:
+		# a zip with several mods has an entry per mod; count the zip once
+		var zip_path = mod[mod.size() - 1].get("zip_path", "") if typeof(mod[mod.size() - 1]) == TYPE_DICTIONARY else ""
+		if zip_path != "" and zips_done.has(zip_path):
+			continue
+		zips_done[zip_path] = true
+		var has_char = false
+		var has_server = false
+		for folder in hash_folders.get(mod[0], [hash_to_folder[mod[0]]]):
+			if folder in ModLoader.charFolders:
+				has_char = true
+				if !(folder in Network.char_folders):
+					Network.char_folders.append(folder)
+			elif server_folders.has(folder) or (!hash_folders.has(mod[0]) and mod[0] in serverMods):
+				has_server = true
+				if !(folder in Network.normal_folders):
+					Network.normal_folders.append(folder)
+		if has_char:
 			Network.char_mods.append(mod[0])
-		else:
-			if (mod[0] in serverMods):
-				Network.normal_mods.append(mod[0])
+		if has_server:
+			Network.normal_mods.append(mod[0])
 		i += 1
 
 # this function gets called on main.gd
 func net_loadReplayChars(_replayChars):
 	var rc = _replayChars
-	if rc != []:
-		if (isCustomChar(rc[0])):
-			loadListChar(name_to_index[retro_charName(rc[0])])
-		if (isCustomChar(rc[1])):
-			loadListChar(name_to_index[retro_charName(rc[1])])
+	if rc == []:
+		return
+	for char_name in [rc[0], rc[1]]:
+		if !isCustomChar(char_name):
+			continue
+		var index = char_index_for(char_name)
+		if index != null:
+			start_char_load(index)
+	while not loads_settled():
+		yield(get_tree(), "idle_frame")
+	yield(get_tree(), "idle_frame")
 
 func net_isCharacterAvailable(_charName):
 	var custom = isCustomChar(_charName)
 	if custom and !SteamLobby.LOBBY_CHARLOADER_ENABLED and SteamLobby.LOBBY_ID != 0:
 		return false 
+	if custom and Network.multiplayer_active and !Network.steam and !Network.charloader_enabled:
+		return false
 	if (!singleplayer and custom and (Network.player1_chars != [] or Network.player2_chars != [])):
 		var foundIt1 = false
 		var foundIt2 = false
 		for m in Network.player1_chars:
-			if (hash_to_folder.has(m)):
-				if (name_to_folder[_charName] == hash_to_folder[m]):
-					foundIt1 = true
-					break
+			if _hash_has_folder(m, name_to_folder[_charName]):
+				foundIt1 = true
+				break
 		for m in Network.player2_chars:
-			if (hash_to_folder.has(m)):
-				if (name_to_folder[_charName] == hash_to_folder[m]):
-					foundIt2 = true
-					break
+			if _hash_has_folder(m, name_to_folder[_charName]):
+				foundIt2 = true
+				break
 		if (!foundIt1 or !foundIt2):
 			return false
 	return true
@@ -1004,12 +1417,47 @@ func save_stex(image, save_path):
 	stexf.store_buffer(pngdata)
 	stexf.close()
 
+# Same .stex as decoding the png and calling save_stex, but straight from the
+# png file's own bytes: Godot decodes both to the same pixels, and skipping the
+# decode + re-encode is most of a first-time character load. Returns false if
+# the file doesn't look like a png (the caller then uses save_stex).
+func save_stex_from_png(png_path, save_path):
+	var pngf = File.new()
+	if pngf.open(png_path, File.READ) != OK:
+		return false
+	var pnglen = pngf.get_len()
+	var pngdata = pngf.get_buffer(pnglen)
+	pngf.close()
+	# png signature, then the IHDR chunk, which starts with width and height
+	if pnglen < 24 or pngdata.subarray(0, 15).hex_encode() != "89504e470d0a1a0a0000000d49484452":
+		return false
+	var width = pngdata[16] << 24 | pngdata[17] << 16 | pngdata[18] << 8 | pngdata[19]
+	var height = pngdata[20] << 24 | pngdata[21] << 16 | pngdata[22] << 8 | pngdata[23]
+	var stexf = File.new()
+	stexf.open(save_path, File.WRITE)
+	stexf.store_string("GDST")
+	stexf.store_32(width)
+	stexf.store_32(height)
+	stexf.store_32(0)
+	stexf.store_32(0x07100000) # data format
+	stexf.store_32(1) # nr mipmaps
+	stexf.store_32(pnglen + 6)
+	stexf.store_string("PNG ")
+	stexf.store_buffer(pngdata)
+	stexf.close()
+	return true
+
 # save sample function made specifically for char loader
 func save_sample(og_file, dest_file):
 
 	## READING ##
 	var f = File.new()
-	f.open(og_file, File.READ)
+	if f.open(og_file, File.READ) != OK:
+		return false
+	var fileLen = f.get_len()
+	if fileLen < 44:
+		f.close()
+		return false
 
 	# read channel number and sample rate
 	f.seek(0x00000016)
@@ -1023,16 +1471,25 @@ func save_sample(og_file, dest_file):
 	var data32 = f.get_32()
 	while data32 != 1635017060: # this number is the word "data" spelled in hex
 		ind += 1
+		if ind + 4 > fileLen:
+			f.close()
+			return false
 		f.seek(ind - 4)
 		data32 = f.get_32()
 
 	# get data chunk size
 	f.seek(ind)
 	var leng = f.get_32()
+	if leng <= 0 or ind + 4 + leng > fileLen:
+		f.close()
+		return false
 	
 	# read the data
 	f.seek(ind + 4)
 	var fullWav = f.get_buffer(leng)
+	if fullWav.size() == 0:
+		f.close()
+		return false
 
 	leng = leng * 2 # this will be needed for later, some wav files only work when having a duplicate ammount of data (maybe it has to do with an odd number?)
 	
@@ -1063,14 +1520,16 @@ func save_sample(og_file, dest_file):
 	f.store_32(leng)
 	f.store_buffer(fullWav)
 
-	# filling the whole duplicate chunk of data with 0x00
-	var wrote = 0
-	var zeroChunk = 8 # doing loops in chunks of 8 bytes to do less loops
-	for i in floor(leng/2 / zeroChunk): 
-		writeHex(f, [0x00], 8 * zeroChunk)
-		wrote += 8
-	for i in leng/2 - wrote: # fill in the rest of the 0s
-		writeHex(f, [0x00], 8)
+	# filling the whole duplicate chunk of data with 0x00, 64KB at a time
+	var zeros = PoolByteArray([0])
+	while zeros.size() < 65536:
+		zeros.append_array(zeros)
+	var left = leng / 2
+	while left >= zeros.size():
+		f.store_buffer(zeros)
+		left -= zeros.size()
+	if left > 0:
+		f.store_buffer(zeros.subarray(0, left - 1))
 	
 	# standard bottomer(?)
 	writeHex(f, [0x03, 0x00, 0x00, 0x00], 8)
@@ -1110,6 +1569,44 @@ func save_oggstr(og_file, dest_file):
 	f.close()
 	
 
+func _portrait_path_from_subresource(content, sub_id):
+	var marker = "id=" + str(sub_id) + "]"
+	var at = 0
+	var block_start = -1
+	while true:
+		at = content.find("[sub_resource", at)
+		if at == -1:
+			break
+		var line_end = content.find("\n", at)
+		if line_end == -1:
+			line_end = content.length()
+		if content.substr(at, line_end - at).replace("\r", "").ends_with(marker):
+			block_start = at
+			break
+		at = line_end
+	if block_start == -1:
+		return ""
+	var block_end = content.find("\n[", block_start + 1)
+	if block_end == -1:
+		block_end = content.length()
+	var block = content.substr(block_start, block_end - block_start)
+	var ext_ind = block.find("ExtResource(")
+	if ext_ind == -1:
+		return ""
+	var ext_start = ext_ind + 13
+	var ext_end = block.find(")", ext_start)
+	if ext_end == -1:
+		return ""
+	var ext_id = int(block.substr(ext_start, ext_end - ext_start).strip_edges())
+	var ext_marker = "id=" + str(ext_id) + "]"
+	for rawLine in content.split("\n"):
+		var ext_line = rawLine.replace("\r", "").strip_edges()
+		if ext_line.begins_with("[ext_resource") and ext_line.ends_with(ext_marker):
+			var path_split = ext_line.split("path=\"")
+			if path_split.size() > 1:
+				return path_split[1].split("\" type=")[0]
+	return ""
+
 # this function finds the portrait image path inside a .tscn file, as well as the extra colors
 func _importHolderPortrait(folder, scenePath, charName):
 	var sc
@@ -1124,6 +1621,7 @@ func _importHolderPortrait(folder, scenePath, charName):
 	var content = f.get_as_text()
 	var portSource = 0
 	var portSourceInd = content.find("character_portrait = ExtResource")
+	var portSubSourceInd = content.find("character_portrait = SubResource")
 
 	var usesEx1SourceInd = content.find("use_extra_color_1 = true")
 	var usesEx2SourceInd = content.find("use_extra_color_2 = true")
@@ -1146,11 +1644,6 @@ func _importHolderPortrait(folder, scenePath, charName):
 
 
 		while ids != str(portSource) + "]":
-			line = f.get_line().replace("\n", "").replace("\r", "")
-			var split = line.split("id=")
-			if split.size() <= 1:
-				continue
-			ids = line.split("id=")[1]
 			if f.eof_reached():
 				sc = load("res://characters/BaseChar.tscn").instance()
 				sc.name = "Error\ncharacter scene must be unedited"
@@ -1159,8 +1652,19 @@ func _importHolderPortrait(folder, scenePath, charName):
 
 				return scenePath
 				break
+			line = f.get_line().replace("\n", "").replace("\r", "")
+			var split = line.split("id=")
+			if split.size() <= 1:
+				continue
+			ids = line.split("id=")[1]
 
 		portPath = line.split("=")[1].split(" typ")[0].replace("\"", "")
+	elif (portSubSourceInd != -1):
+		var subStartNumInd = portSubSourceInd + 34
+		var subId = int(content.substr(subStartNumInd, content.find(" )", portSubSourceInd) - subStartNumInd))
+		var subPath = _portrait_path_from_subresource(content, subId)
+		if subPath != "":
+			portPath = subPath
 
 	if (ex1SourceInd != -1):
 		var startNumInd = ex1SourceInd + 24
@@ -1222,21 +1726,171 @@ func _validateScene(scenePath, _modFolder):
 
 # opening and loading packages, used for the .import file conversions. also adds a temp folder to be deleted afterwards
 var p
+# [mod name]-[author name]-[mod hash]-[game version][format].pck
+# The format letter changes when what's in a cache changes, so old ones are
+# rebuilt: "c" = has the import index (see _make_import_index).
+const CHAR_CACHE_FORMAT = "c"
+
+func _char_cache_name(md, mod_hash):
+	return md.name.validate_node_name() + "-" + md.author.validate_node_name() + "-" + mod_hash + "-" + clVersion.validate_node_name() + CHAR_CACHE_FORMAT + ".pck"
+
+# Whether a char_cache file name is some version of this mod's cache: the exact
+# name and author, then a hash and a game version. (Matching on "starts with
+# the name" also caught other mods whose names start the same way, by the same
+# author, and deleted their caches.)
+func _is_char_cache_of(file_name, md):
+	var prefix = md.name.validate_node_name() + "-" + md.author.validate_node_name() + "-"
+	if !file_name.begins_with(prefix) or !file_name.ends_with(".pck"):
+		return false
+	var rest = file_name.substr(prefix.length()).trim_suffix(".pck").split("-")
+	return rest.size() == 2 and rest[0].length() == 32 and rest[0].is_valid_hex_number()
+
+# Each mod's import is packed into its own file, which stays mounted for the
+# rest of the session. (A single shared imagepack.pck got rewritten by the next
+# character's import while the previous one was still mounted from it, breaking
+# that character's files.) ModLoader clears these at startup.
+const IMPORT_PACK_DIR = "user://mod_temp_packs"
+var _import_pack_path = "user://imagepack.pck"
+
+
+# What the cached-load checks and the texture preload need from a mod's
+# .import files, worked out once when the cache is built and stored in it:
+#   no_import: assets without a .import file
+#   expected: {.import file: the file it says the importer generates}, for
+#             .import files whose asset exists
+# Neither can change while the cache is valid (its name has the zip's hash),
+# and reading thousands of small files out of the zip on every load was slow.
+var _import_index = null
+
+func _scan_mod_folder(folder):
+	var all = ModLoader._get_all_files(folder)
+	var assets = []
+	var imports = []
+	for f in all:
+		var ext = f.get_extension()
+		if ext == "png" or ext == "wav" or ext == "ogg" or ext == "mp3":
+			assets.append(f)
+		elif ext == "import":
+			imports.append(f)
+	return {"all": all, "assets": assets, "imports": imports}
+
+func _read_import_map(scan):
+	var dir = Directory.new()
+	var import_set = {}
+	for f in scan.imports:
+		import_set[f] = true
+	var dests = {}
+	var expected = {}
+	for f in scan.imports:
+		var asset_path = f.trim_suffix(".import")
+		if !dir.file_exists(asset_path):
+			continue
+		var c = ConfigFile.new()
+		if c.load(f) != OK:
+			continue
+		var dest = c.get_value("remap", "path")
+		if typeof(dest) != TYPE_STRING or dest == "":
+			continue
+		dests[asset_path] = dest
+		expected[f] = dest
+	var no_import = []
+	for a in scan.assets:
+		if !import_set.has(a + ".import"):
+			no_import.append(a + ".import")
+	return {"dests": dests, "expected": expected, "no_import": no_import}
+
+
+func _make_import_index(folder):
+	var map = _read_import_map(_scan_mod_folder(folder))
+	return {"no_import": map.no_import, "expected": map.expected}
+
+
+func _convert_stex(asset_path, tmp_file):
+	if !save_stex_from_png(asset_path, tmp_file):
+		var img = Image.new()
+		if img.load(asset_path) == OK:
+			save_stex(img, tmp_file)
+
+
+func _convert_stex_jobs(jobs):
+	for job in jobs:
+		_convert_stex(job[0], job[2])
+	return jobs.size()
+
+
+var _import_progress_done = 0
+var _import_progress_total = 0
+var _import_progress_label = ""
+
+func _import_progress_text():
+	if _import_progress_total <= 0:
+		return "Loading " + _import_progress_label + "..."
+	var pct = int((float(_import_progress_done) / _import_progress_total) * 100)
+	return "Loading " + _import_progress_label + " - " + str(clamp(pct, 0, 100)) + "%"
+
+func _convert_stex_parallel(jobs, label):
+	if jobs.empty():
+		return
+	var max_threads = IMPORT_THREADS_MOBILE if Global.is_mobile_device else IMPORT_THREADS
+	var threads = int(clamp(OS.get_processor_count() - 1, 1, max_threads))
+	threads = int(min(threads, jobs.size()))
+	if threads <= 1:
+		for job in jobs:
+			_convert_stex(job[0], job[2])
+			_import_progress_done += 1
+			loadingText = _import_progress_text()
+		return
+	var running = []
+	for t in range(threads):
+		var chunk = []
+		var i = t
+		while i < jobs.size():
+			chunk.append(jobs[i])
+			i += threads
+		var th = Thread.new()
+		if th.start(self, "_convert_stex_jobs", chunk) == OK:
+			running.append([th, chunk.size()])
+		else:
+			for job in chunk:
+				_convert_stex(job[0], job[2])
+			_import_progress_done += chunk.size()
+			loadingText = _import_progress_text()
+	for entry in running:
+		entry[0].wait_to_finish()
+		_import_progress_done += entry[1]
+		loadingText = _import_progress_text()
+
+func _import_index_path(cache_path):
+	return "res://.import/" + cache_path.get_file().trim_suffix(".pck") + ".charloader-index.json"
+
+func _read_import_index(cache_path):
+	var f = File.new()
+	if f.open(_import_index_path(cache_path), File.READ) != OK:
+		return null
+	var parsed = JSON.parse(f.get_as_text())
+	f.close()
+	if parsed.error != OK or typeof(parsed.result) != TYPE_DICTIONARY:
+		return null
+	var index = parsed.result
+	if typeof(index.get("no_import")) != TYPE_ARRAY or typeof(index.get("expected")) != TYPE_DICTIONARY:
+		return null
+	return index
+
 func _import_start():
 	p = PCKPacker.new()
-	p.pck_start("user://imagepack.pck")
+	p.pck_start(_import_pack_path)
 
 	var dir = Directory.new()
 	dir.make_dir("user://mod_temp")
 
 func _import_copy(destFile):
 	var dir = Directory.new()
-	dir.copy("user://imagepack.pck", destFile)
+	dir.copy(_import_pack_path, destFile)
 
 func _import_end():
 	p.flush()
 
-	ProjectSettings.load_resource_pack("user://imagepack.pck")
+	ProjectSettings.load_resource_pack(_import_pack_path)
 
 func _createImportFiles(folder, _charName, _charPath): # returns an array of missing files
 	var dir = Directory.new()
@@ -1244,30 +1898,22 @@ func _createImportFiles(folder, _charName, _charPath): # returns an array of mis
 	# if mod cache exists, just import it and return
 	var md = ModLoader._readMetadata(folder + "/_metadata")
 	var modName = md.name
+	_import_index = null
 	if (modName in charPackages.keys()):
 		loadingText = "Loading Cached Package"
 		ProjectSettings.load_resource_pack(charPackages[modName])
-		# Run the same lightweight validation checks fresh import does so we
-		# can surface broken imports as a warning. Avoid instancing the scene
-		# here — instance() is not thread-safe in Godot 3 and this function
-		# runs on the character-load worker thread, so an extra instance/free
-		# pair was a likely source of intermittent crashes. The null-guard in
-		# loadListChar still protects against a genuinely-broken cache.
 		var soft_issues = []
+		var index = _read_import_index(charPackages[modName])
+		if index == null: # a cache from before there was an index
+			index = _make_import_index(folder)
+		_import_index = index.expected
 		# 1. every asset must have a .import sidecar
-		var assets = ModLoader._get_all_files(folder, "png") + ModLoader._get_all_files(folder, "wav") + ModLoader._get_all_files(folder, "ogg")
-		for asset_path in assets:
-			if !dir.file_exists(asset_path + ".import"):
-				soft_issues.append(asset_path + ".import")
+		soft_issues += index.no_import
 		# 2. every .import's expected destination must exist (on disk or in pck)
-		var imports = ModLoader._get_all_files(folder, "import")
-		for f in imports:
-			if dir.file_exists(f.replace(".import", "")):
-				var im = ConfigFile.new()
-				im.load(f)
-				var expected = im.get_value("remap", "path")
-				if !dir.file_exists(expected) and !ResourceLoader.exists(expected):
-					soft_issues.append(expected)
+		for f in index.expected:
+			var expected = index.expected[f]
+			if !dir.file_exists(expected) and !ResourceLoader.exists(expected):
+				soft_issues.append(expected)
 		# 3. the scene's referenced resources must exist
 		soft_issues += _validateScene(_charPath, name_to_folder.get(curFighter, ""))
 		if !soft_issues.empty():
@@ -1277,57 +1923,91 @@ func _createImportFiles(folder, _charName, _charPath): # returns an array of mis
 			importWarnings.erase(curFighter)
 		return []
 
+	var cache_name = _char_cache_name(md, folder_to_hash(folder))
+	dir.make_dir_recursive(IMPORT_PACK_DIR)
+	# unique per import: an earlier one may still be mounted (even for this mod)
+	_import_pack_path = IMPORT_PACK_DIR.plus_file(cache_name.trim_suffix(".pck") + "-" + str(OS.get_ticks_usec()) + ".pck")
 	_import_start()
 
-	var assets = ModLoader._get_all_files(folder, "png") + ModLoader._get_all_files(folder, "wav") + ModLoader._get_all_files(folder, "ogg")
+	var scan = _scan_mod_folder(folder)
+	var maps = _read_import_map(scan)
+
 	var delList = [] # list of all the temp files that should be deleted once the conversion is done
-	
 	var missingFiles = []
+	var packed = {}
+	var jobs = []
+	var stex_jobs = []
 
-	for i in len(assets):
-		if (!dir.file_exists(assets[i] + ".import")):
-			missingFiles.append(assets[i] + ".import")
+	for asset_path in scan.assets:
+		if !maps.dests.has(asset_path):
+			missingFiles.append(asset_path + ".import")
+			continue
+		var dest = maps.dests[asset_path]
+		if dir.file_exists(dest):
+			packed[dest] = true
+			continue
+		var split = dest.split("://.import/")
+		if split.size() < 2:
+			missingFiles.append(dest)
+			continue
+		var job = [asset_path, dest, "user://mod_temp/" + split[1]]
+		jobs.append(job)
+		if dest.ends_with(".stex"):
+			stex_jobs.append(job)
+
+	_import_progress_done = 0
+	_import_progress_total = jobs.size()
+	_import_progress_label = getCharName(_charName)
+	_convert_stex_parallel(stex_jobs, getCharName(_charName))
+	for job in jobs:
+		if job[1].ends_with(".stex"):
+			continue
+		var c = ConfigFile.new()
+		c.load(job[0] + ".import")
+		if (job[1].ends_with(".oggstr") or job[1].ends_with(".mp3str")):
+			if !AudioImport.save_compressed(job[0], job[2], c) and job[1].ends_with(".oggstr"):
+				save_oggstr(job[0], job[2])
 		else:
-			loadingText = "Loading " + getCharName(_charName) + " - " + str(int((float(i) / len(assets)) * 100)) + "%"
-			
-			# read the destination .stex/.sample path from the .import file corresponding to the asset (it's basically a .ini file)
-			var c = ConfigFile.new()
-			c.load(assets[i] + ".import")
-			var dest = c.get_value("remap", "path")
+			if !AudioImport.save_wav(job[0], job[2], c):
+				save_sample(job[0], job[2])
+		_import_progress_done += 1
+		loadingText = _import_progress_text()
 
-			if (!dir.file_exists(dest)):
-				# save the conversion to the temp folder
-				var tmpFile = "user://mod_temp/" + dest.split("://.import/")[1]
-				if (dest.ends_with(".stex")):
-					var img = Image.new()
-					img.load(assets[i])
-					save_stex(img, tmpFile)
-				elif (dest.ends_with(".oggstr")):
-					save_oggstr(assets[i], tmpFile)
-				else:
-					save_sample(assets[i], tmpFile)
-				
-				# add it to the package
-				p.add_file(dest, tmpFile)
-				delList.append(tmpFile)
-	
+	for job in jobs:
+		if dir.file_exists(job[2]):
+			p.add_file(job[1], job[2])
+			delList.append(job[2])
+			packed[job[1]] = true
+		else:
+			missingFiles.append(job[1])
+
 	# include every file inside the res://[mod name]/.import folder to the package (not the same as the .import folder at the root of the zip)
 	if (dir.dir_exists(folder + "/.import")):
-		var imports = ModLoader._get_all_files(folder)
-		for f in imports:
-			p.add_file("res://.import/" + f.split(".import/")[1], f)
+		for f in scan.all:
+			var at = f.find(".import/")
+			if at == -1:
+				continue
+			p.add_file("res://.import/" + f.substr(at + 8), f)
 	
+	# what later loads of this cache need from the .import files (see _make_import_index)
+	var index = {"no_import": maps.no_import, "expected": maps.expected}
+	_import_index = index.expected
+	var index_tmp = "user://mod_temp/import_index.json"
+	var index_file = File.new()
+	if index_file.open(index_tmp, File.WRITE) == OK:
+		index_file.store_string(JSON.print(index))
+		index_file.close()
+		p.add_file(_import_index_path("user://char_cache/" + cache_name), index_tmp)
+		delList.append(index_tmp)
+
 	_import_end() # this will close the package and install it, leaving the .import folder files in their place
 
-	# check if every .import folder file is present after the conversion
-	var imports = ModLoader._get_all_files(folder, "import")
-	for f in imports:
-		if (dir.file_exists(f.replace(".import", ""))):
-			var im = ConfigFile.new()
-			im.load(f)
-			var expected = im.get_value("remap", "path")
-			if !dir.file_exists(expected):
-				missingFiles.append(expected)
+	for f in maps.expected:
+		var expected = maps.expected[f]
+		if packed.has(expected):
+			continue
+		if !dir.file_exists(expected) and !ResourceLoader.exists(expected):
+			missingFiles.append(expected)
 	
 	for f in delList:
 		dir.remove(f)
@@ -1336,6 +2016,12 @@ func _createImportFiles(folder, _charName, _charPath): # returns an array of mis
 	missingFiles += _validateScene(_charPath, name_to_folder[curFighter])
 
 	if (missingFiles == []):
-		_import_copy("user://char_cache/" + modName.validate_node_name() + "-" + md.author.validate_node_name() + "-" + folder_to_hash(folder) + "-" + clVersion.validate_node_name() + ".pck") # will cache the asset package for faster load times on subsequent sessions
+		var cache_path = "user://char_cache/" + cache_name
+		# never replace a good cache; another of this mod's characters may have made it
+		if !dir.file_exists(cache_path):
+			_import_copy(cache_path) # will cache the asset package for faster load times on subsequent sessions
+		# so this mod's other characters use it instead of importing it all again,
+		# which used to overwrite the cache with an empty package
+		charPackages[modName] = cache_path
 
 	return missingFiles

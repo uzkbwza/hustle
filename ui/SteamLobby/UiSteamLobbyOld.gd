@@ -27,6 +27,9 @@ func _ready():
 	SteamLobby.connect("challenger_cancelled", self, "_on_challenger_cancelled")
 	SteamLobby.connect("spectate_declined", self, "_on_spectate_declined")
 	$"%BackButton".connect("pressed", self, "_on_back_button_pressed")
+	if UIManager.is_connected("swiped_back", self, "_on_back_button_pressed"):
+		UIManager.disconnect("swiped_back", self, "_on_back_button_pressed")
+	UIManager.connect("swiped_back", self, "_on_back_button_pressed")
 	$"%StartButton".connect("pressed", self, "_on_start_button_pressed")
 	$"%LockSettingsButton".connect("pressed", self, "_on_LockSettingsButton_pressed")
 	$"%LockConfirmButton".connect("pressed", self, "_on_LockConfirmButton_pressed")
@@ -143,6 +146,7 @@ func _on_user_challenge_pressed():
 	$"%SendChallengeDialogScreen".show()
 
 func _on_user_replay_challenge_pressed(member):
+	SteamLobby.begin_replay_challenge_pick()
 	pending_replay_challenge_member = member
 	var ui_layer = get_parent()
 	if !ui_layer.is_connected("replay_picked_for_challenge", self, "_on_replay_picked_for_challenge"):
@@ -199,6 +203,7 @@ func _on_side_picker_p2_pressed():
 
 func _on_side_picker_cancel_pressed():
 	_clear_pending_replay_challenge()
+	SteamLobby.cancel_replay_challenge_pick()
 	$"%SidePickerDialogScreen".hide()
 
 func _send_replay_challenge(side):
@@ -253,7 +258,7 @@ func init():
 	# (and on every re-init after a match), so we don't have to wait for the
 	# next lobby_data_update to surface the correct visibility/enabled state.
 	_refresh_settings_panel_state()
-	if Steam.getLobbyData(SteamLobby.LOBBY_ID, "version") != Global.VERSION:
+	if Global.base_version(Steam.getLobbyData(SteamLobby.LOBBY_ID, "version")) != Global.base_version(Global.VERSION):
 		$"%WrongVersionScreen".show()
 		var mismatched_version_text = "Mismatched versions. Make sure your game is fully updated, or you have the same mods enabled.\n\nYour game: %s \nThis lobby: %s" % [Global.VERSION, Steam.getLobbyData(SteamLobby.LOBBY_ID, "version")]
 		$"%WrongVersionLabel".text = mismatched_version_text
@@ -266,7 +271,7 @@ func init():
 
 func _on_spectate_declined():
 	$"%LoadingSpectatorRect".hide()
-	pass
+	$"%SpectateCancelButton".hide()
 
 func _on_challenge_declined():
 	$"%ChallengeDialogScreen".hide()
@@ -371,13 +376,20 @@ func _on_spectate_requested(player):
 func _on_spectate_cancel_pressed():
 	SteamLobby.cancel_spectate_request()
 	$"%LoadingSpectatorRect".hide()
+	$"%SpectateCancelButton".hide()
 
 func _on_back_button_pressed():
+	if not visible: return
+	$"%LoadingSpectatorRect".hide()
+	$"%SpectateCancelButton".hide()
 	Network.stop_multiplayer(true)
 	Global.reload()
 
 
 func _on_IncompatibleQuitButton_pressed():
+	if not visible: return
+	$"%LoadingSpectatorRect".hide()
+	$"%SpectateCancelButton".hide()
 	Network.stop_multiplayer(true)
 	Global.reload()
 

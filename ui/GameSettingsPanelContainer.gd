@@ -7,6 +7,7 @@ var init = false
 
 var loaded_formats = []
 var selected_format = ""
+var _received_settings := {}
 # Snapshotted at the very top of _ready, before any code or signals can mutate
 # the panel's nodes. Picking "default" in the dropdown re-applies these scene
 # values regardless of what's on disk — saving over default.gameformat doesn't
@@ -94,6 +95,7 @@ func _ready():
 			node.connect("item_selected", self, "_setting_value_changed", [setting])
 		pass
 	SteamLobby.connect("received_match_settings", self, "_on_received_match_settings")
+	Network.connect("relay_match_settings_received", self, "_on_relay_match_settings_received")
 	init = false
 	update_menu()
 	if load_all_formats() == []:
@@ -106,6 +108,27 @@ func _ready():
 	# order) while the sliders stay at scene defaults — selection text and
 	# real values don't agree until the user manually re-picks.
 	_restore_last_format()
+	UIManager.register_menu(self.get_parent(), _ui_elements())
+
+func _ui_elements() -> Array:
+	var elements := []
+	for setting in settings_nodes:
+		var node = settings_nodes[setting]
+		if node is Node:
+			elements.append(node)
+	elements.append($"%GameFormats")
+	elements.append($"%LineEdit")
+	elements.append($"%SaveButton")
+	elements.append($VBoxContainer)
+	elements.append($"%GameSettingsContainer")
+	for setting in settings_nodes:
+		var node = settings_nodes[setting]
+		if not (node is Node):
+			continue
+		var parent = node.get_parent()
+		if parent is BoxContainer and not elements.has(parent):
+			elements.append(parent)
+	return elements
 
 # "default" routes to the scene snapshot regardless of what's in
 # default.gameformat — keeps the entry meaning "the un-edited starter values"
@@ -160,12 +183,23 @@ func _setting_value_changed(_value, _setting):
 	update_menu()
 
 func _on_received_match_settings(settings, force=false):
-	if SteamLobby.LOBBY_OWNER == SteamHustle.STEAM_ID:
+	if SteamLobby.LOBBY_ID != 0 and SteamLobby.LOBBY_OWNER == SteamHustle.STEAM_ID:
 		if !force:
 			return
 		if !init:
 			update_lobby_data()
+	if settings is Dictionary:
+		_received_settings = settings.duplicate()
 	load_settings(settings)
+
+func _on_relay_match_settings_received(settings):
+	if !(settings is Dictionary):
+		return
+	var data = settings.duplicate()
+	if data.has("charloader_enabled"):
+		Network.charloader_enabled = bool(data["charloader_enabled"])
+	data.erase("charloader_enabled")
+	_on_received_match_settings(data, true)
 
 func load_settings(settings):
 	# Backwards compat: old game formats / lobby settings carried `chess_timer`
@@ -178,6 +212,8 @@ func load_settings(settings):
 		settings["timer_mode"] = "chess" if settings.chess_timer else "default"
 		settings.erase("chess_timer")
 	for setting in settings:
+		if setting == "format_name":
+			continue
 		if !settings_nodes.has(setting):
 			print("invalid setting: " + str(setting))
 			continue
@@ -222,6 +258,12 @@ func update_menu():
 func update_lobby_data():
 #	if SteamLobby.LOBBY_ID == 0:
 #		return
+	if !Network.steam:
+		if Network.multiplayer_active and (Network.multiplayer_client != null or Network.direct_connect):
+			var data = get_data()
+			data["charloader_enabled"] = Network.charloader_enabled
+			Network.publish_relay_match_settings(data)
+		return
 	if SteamHustle.STEAM_ID != Steam.getLobbyOwner(SteamLobby.LOBBY_ID):
 		return
 	print("updating lobby settings")
@@ -274,11 +316,15 @@ func init(singleplayer=true):
 	# and hide it so update_menu hides the per-mode param rows for free.
 	if singleplayer:
 		$"%TimerMode".selected = TIMER_MODES.find("none")
+	elif _received_settings.empty():
+		$"%TimerMode".selected = TIMER_MODES.find("default")
 	$"%TimerModeContainer".visible = !singleplayer
 	if !steam:
 		if !singleplayer:
 			if !Network.is_host():
 				hide()
+			else:
+				init = true
 	else:
 		init = true
 		pass
@@ -286,8 +332,12 @@ func init(singleplayer=true):
 	if singleplayer:
 		update_singleplayer()
 	else:
+		if !_received_settings.empty():
+			load_settings(_received_settings)
 		update_multiplayer()
 	update_menu()
+	if !steam and init and !singleplayer and Network.multiplayer_active:
+		update_lobby_data()
 
 func update_singleplayer():
 	$"%SadnessEnabled".pressed = false

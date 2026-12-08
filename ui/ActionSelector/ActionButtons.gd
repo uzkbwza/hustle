@@ -13,6 +13,17 @@ const NUDGE_SCENE = preload("res://ui/ActionSelector/ActionUIData/NudgeActionUID
 const BUTTON_CATEGORY_CONTAINER_SCENE = preload("res://ui/ActionSelector/ButtonCategoryContainer.tscn")
 const BUTTON_CATEGORY_DISTANCE = 100
 
+const CATEGORY_HEIGHT_DEFAULT = 67
+const CATEGORY_HEIGHT_MOBILE = 86
+
+const CATEGORY_DEFAULT_GAP = 1
+const CATEGORY_MOBILE_GAP = 1
+
+const MOBILE_LAST_MOVE_Y = 210.5
+const MOBILE_LAST_MOVE_P1_X = -25.5
+const MOBILE_LAST_MOVE_P2_X = 54.5
+
+
 export var player_id = 1
 
 var fighter: Fighter
@@ -48,16 +59,31 @@ var buffered_ui_actions = []
 export var opponent_action_buttons_path: NodePath
 onready var opponent_action_buttons: ActionButtons = get_node(opponent_action_buttons_path)
 
-var button_category_containers = {
-}
+var button_category_containers = {}
+
+var mobile_focused_category = null setget set_focused_container
+
+var _mobile_turn_bar = null
+var _mobile_turn_pairs = []
+var _mobile_turn_guard = false
+var _mobile_last_move = null
+var _mobile_last_move_target = null
+
+
 
 func _input(event):
 	if event is InputEventAction:
 		if event.is_action_pressed("submit_action"):
 			_on_submit_pressed()
 
-func _ready():
 
+
+func _exit_tree():
+	_free_mobile_last_move()
+
+
+func _ready():
+	Global.connect("mobile_ui_changed", self, "adjust_ui")
 	$"%SelectButton".connect("pressed", self, "_on_submit_pressed")
 	_rebuild_select_button_shortcut()
 	# Track rebinds so the tooltip's key prefix updates live when the user
@@ -94,6 +120,8 @@ func _ready():
 #		$"%DIPlotContainer".alignment = BoxContainer.ALIGN_BEGIN
 	opponent_action_buttons.connect("action_clicked", self, "on_opponent_action_clicked")
 
+
+
 func on_opponent_action_clicked(_action, _data, _extra):
 	if current_button and current_button.data_node:
 		current_button.data_node.on_opponent_button_selected(opponent_action_buttons.current_button)
@@ -105,6 +133,8 @@ func _get_opposite_buttons():
 	return opposite_buttons
 
 func _on_submit_pressed():
+	if lock_in_pressed or locked_in:
+		return
 	lock_in_pressed = true
 	yield(get_tree(), "idle_frame")
 #	if fighter_extra:
@@ -159,6 +189,10 @@ func _physics_process(delta):
 
 func _process(delta):
 	$"%DI".set_flash(false)
+	if is_instance_valid(fighter):
+		_refresh_feint_tint()
+	if Global.mobile_ui and _mobile_turn_bar != null and is_instance_valid(_mobile_turn_bar):
+		_sync_mobile_turn_bar()
 	if active and is_instance_valid(fighter):
 		if fighter.will_forfeit:
 			on_action_submitted("Forfeit", null, null)
@@ -172,6 +206,9 @@ func _process(delta):
 	if buffered_ui_actions:
 		_send_ui_action(buffered_ui_actions[-1])
 		buffered_ui_actions = []
+	if _mobile_last_move != null and is_instance_valid(_mobile_last_move):
+		_refresh_mobile_last_move_target()
+		_sync_mobile_last_move()
 	
 var _select_button_shortcut: ShortCut
 
@@ -195,6 +232,17 @@ func _rebuild_select_button_shortcut():
 	_select_button_shortcut = _build_select_button_shortcut()
 	if has_node("%SelectButton"):
 		$"%SelectButton".shortcut = _select_button_shortcut
+	_apply_select_shortcut_to_mobile_bar()
+
+func _apply_select_shortcut_to_mobile_bar():
+	if _mobile_turn_bar == null or not is_instance_valid(_mobile_turn_bar):
+		return
+	if _select_button_shortcut == null:
+		_select_button_shortcut = _build_select_button_shortcut()
+	for pair in _mobile_turn_pairs:
+		if pair[1] == $"%SelectButton":
+			pair[0].shortcut = _select_button_shortcut
+			return
 
 func _on_hotkey_binding_changed(action: String):
 	if action == Hotkeys.LOCK_IN:
@@ -228,6 +276,7 @@ func reset():
 		data.free()
 	if fighter_extra:
 		fighter_extra.free()
+		fighter_extra = null
 	
 	button_category_containers.clear()
 #	for container in [category_container, action_container, action_data_container]:
@@ -238,6 +287,33 @@ func reset():
 	last_button = null
 	forfeit = false
 	buttons = []
+	adjust_ui(Global.mobile_ui)
+
+
+
+func adjust_ui(is_mobile):
+	#$"%TurnButtons".rect_min_size.x = 60 if is_mobile else 45
+	$"%TurnButtons".visible = not is_mobile
+	var category_gap = CATEGORY_MOBILE_GAP if is_mobile else CATEGORY_DEFAULT_GAP
+	$"%CategoryContainer".add_constant_override("separation", category_gap)
+	var category_height = CATEGORY_HEIGHT_MOBILE if is_mobile else CATEGORY_HEIGHT_DEFAULT
+	$"%CategoryContainer".rect_min_size.y = category_height
+	if is_mobile:
+		call_deferred("_rebuild_mobile_turn_bar")
+	else:
+		if _mobile_turn_bar != null and is_instance_valid(_mobile_turn_bar):
+			_mobile_turn_bar.visible = false
+		_free_mobile_last_move()
+
+
+
+func set_focused_container(container):
+	if is_instance_valid(mobile_focused_category):
+		mobile_focused_category.mobile_focus(false)
+	mobile_focused_category = container
+	mobile_focused_category.mobile_focus(true)
+
+
 
 func init(game, id):
 	reset()
@@ -269,16 +345,181 @@ func init(game, id):
 	if player_id == 1:
 #		for i in range(button_category_containers.size()):
 #			$"%CategoryContainer".move_child(button_category_containers[button_category_containers.keys()[i]], button_category_containers.size() - i)
-		$"%CategoryContainer".move_child($"%TurnButtons", $"%CategoryContainer".get_children().size() - 1)
 		$"%TopRowDataContainer".move_child(fighter_extra, 2)
+		$"%CategoryContainer".size_flags_horizontal = SIZE_SHRINK_END
+		$"%CategoryContainer".move_child($"%TurnButtons", $"%CategoryContainer".get_children().size() - 1)
 	else:
 		$"%TopRowDataContainer".move_child(fighter_extra, 0)
+		$"%CategoryContainer".size_flags_horizontal = 0
+		$"%CategoryContainer".move_child($"%TurnButtons", 0)
 	continue_button = create_button("Continue", "Hold", "Movement", null, preload("res://ui/ActionSelector/ContinueButton.tscn"), null, false)
 	continue_button.get_parent().remove_child(continue_button)
 	continue_button["custom_fonts/font"] = null
 	$"%TurnButtons".add_child(continue_button)
 	$"%TurnButtons".move_child(continue_button, 1)
-#	$"%ReverseButton".show()
+	if Global.mobile_ui:
+		call_deferred("_rebuild_mobile_turn_bar")
+
+
+func _rebuild_mobile_turn_bar():
+	if _mobile_turn_bar != null and is_instance_valid(_mobile_turn_bar):
+		_mobile_turn_bar.queue_free()
+	_mobile_turn_bar = HBoxContainer.new()
+	_mobile_turn_bar.name = "MobileTurnBar"
+	_mobile_turn_bar.add_constant_override("separation", 2)
+	_mobile_turn_bar.visible = Global.mobile_ui
+	add_child(_mobile_turn_bar)
+	_mobile_turn_pairs = []
+	var entries = [
+		[$"%AutoButton", true],
+		[$"%UndoButton", false],
+		[$"%ReverseButton", true],
+		[$"%FeintButton", true],
+		[continue_button, true],
+		[$"%SelectButton", false],
+	]
+	for entry in entries:
+		var orig = entry[0]
+		if orig == null or not is_instance_valid(orig):
+			continue
+		var is_toggle = entry[1]
+		# Special case: ContinueButton (Hold) is a Button with toggle_mode, not a CheckButton
+		var is_continue_button = (orig == continue_button)
+		var btn = Button.new() if is_continue_button else (CheckButton.new() if is_toggle else Button.new())
+		btn.text = orig.text
+		btn.flat = false
+		btn.theme_type_variation = orig.theme_type_variation
+		btn.rect_min_size = Vector2(0, 20)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if is_toggle or is_continue_button:
+			btn.toggle_mode = true
+			btn.connect("toggled", self, "_on_mobile_turn_toggled", [orig])
+		else:
+			btn.connect("pressed", self, "_on_mobile_turn_pressed", [orig])
+		_mobile_turn_bar.add_child(btn)
+		_mobile_turn_pairs.append([btn, orig])
+	if player_id == 2:
+		var children = _mobile_turn_bar.get_children()
+		children.invert()
+		for i in range(children.size()):
+			_mobile_turn_bar.move_child(children[i], i)
+	_apply_select_shortcut_to_mobile_bar()
+	_sync_mobile_turn_bar()
+	_rebuild_mobile_last_move()
+
+
+func _rebuild_mobile_last_move():
+	if not Global.mobile_ui:
+		return
+	_free_mobile_last_move()
+	var host = _mobile_last_move_host()
+	if host == null:
+		return
+	_mobile_last_move = $"%LastMoveTexture".duplicate()
+	_mobile_last_move.name = "MobileLastMoveIndicator"
+	_mobile_last_move.visible = false
+	_mobile_last_move.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mobile_last_move.anchor_left = 0.0
+	_mobile_last_move.anchor_top = 0.0
+	_mobile_last_move.anchor_right = 0.0
+	_mobile_last_move.anchor_bottom = 0.0
+	_mobile_last_move.margin_left = 0.0
+	_mobile_last_move.margin_top = 0.0
+	_mobile_last_move.margin_right = 0.0
+	_mobile_last_move.margin_bottom = 0.0
+	_disable_unique_names(_mobile_last_move)
+	host.add_child(_mobile_last_move)
+	_mobile_last_move.rect_size = $"%LastMoveTexture".rect_size
+	_sync_mobile_last_move()
+
+
+func _mobile_last_move_host():
+	var node = get_parent()
+	while node != null:
+		if node is Control and node.get_parent() is CanvasLayer:
+			return node
+		node = node.get_parent()
+	return null
+
+
+func _refresh_mobile_last_move_target():
+	if not is_visible_in_tree():
+		_mobile_last_move_target = null
+		return
+	var x = MOBILE_LAST_MOVE_P1_X if player_id == 1 else MOBILE_LAST_MOVE_P2_X
+	_mobile_last_move_target = Vector2(x, MOBILE_LAST_MOVE_Y)
+
+
+func _disable_unique_names(node):
+	node.set_unique_name_in_owner(false)
+	for child in node.get_children():
+		_disable_unique_names(child)
+
+
+func _free_mobile_last_move():
+	if _mobile_last_move != null and is_instance_valid(_mobile_last_move):
+		_mobile_last_move.queue_free()
+	_mobile_last_move = null
+	_mobile_last_move_target = null
+
+
+func _sync_mobile_last_move():
+	if _mobile_last_move == null or not is_instance_valid(_mobile_last_move):
+		return
+	var orig = $"%LastMoveTexture"
+	_mobile_last_move.texture = orig.texture
+	_mobile_last_move.modulate = orig.modulate
+	_mobile_last_move.rect_size = orig.rect_size
+	if _mobile_last_move_target != null:
+		_mobile_last_move.rect_position = Vector2(246 if player_id == 1 else 377, 65)
+	var orig_label = orig.get_node_or_null("LastMoveLabel")
+	var copy_label = _mobile_last_move.get_node_or_null("LastMoveLabel")
+	if orig_label != null and copy_label != null:
+		copy_label.text = orig_label.text
+		copy_label.visible = orig_label.visible
+	var orig_data = orig.get_node_or_null("LastMoveData")
+	var copy_data = _mobile_last_move.get_node_or_null("LastMoveData")
+	if orig_data != null and copy_data != null:
+		copy_data.text = orig_data.text
+		copy_data.visible = orig_data.visible
+	_mobile_last_move.visible = orig.visible and is_visible_in_tree() and _mobile_last_move_target != null
+
+
+
+func _on_mobile_turn_pressed(orig):
+	if not is_instance_valid(orig):
+		return
+	orig.emit_signal("pressed")
+
+
+
+func _on_mobile_turn_toggled(on, orig):
+	if _mobile_turn_guard or not is_instance_valid(orig):
+		return
+	_mobile_turn_guard = true
+	orig.pressed = on
+	orig.emit_signal("pressed")
+	_mobile_turn_guard = false
+
+
+
+func _sync_mobile_turn_bar():
+	if _mobile_turn_bar == null or not is_instance_valid(_mobile_turn_bar):
+		return
+	for pair in _mobile_turn_pairs:
+		var dup = pair[0]
+		var orig = pair[1]
+		if not is_instance_valid(orig) or not dup is BaseButton:
+			if dup is Control:
+				dup.visible = false
+			continue
+		dup.visible = orig.visible
+		dup.disabled = orig.disabled
+		dup.text = orig.text
+		dup.set_pressed_no_signal(orig.pressed)
+		dup.modulate = orig.modulate
+
+
 
 func _on_fighter_action_selected(_action, _data, _extra):
 	pass
@@ -313,8 +554,8 @@ func category_sort_func(a, b):
 	}
 #	if cat_map.has(a.label_text) and cat_map.has(b.label_text):
 	if player_id == 1:
-		return cat_map[a.label_text] > cat_map[b.label_text]
-	return cat_map[a.label_text] < cat_map[b.label_text]
+		return cat_map[a.category_name] > cat_map[b.category_name]
+	return cat_map[a.category_name] < cat_map[b.category_name]
 #	return false
 
 func create_button(name, title, category, data_scene=null, button_scene=BUTTON_SCENE, texture=null, reversible=true, flip_icon=true, state=null):
@@ -356,9 +597,12 @@ func create_button(name, title, category, data_scene=null, button_scene=BUTTON_S
 	button.connect("data_changed", self, "send_ui_action")
 	button.container = container
 	button.connect("was_pressed", self, "on_action_selected", [button])
+	button.connect("pressed", self, "set_focused_container", [container])
 	button.call_deferred("end_setup")
 	$"%ButtonSoundPlayer".add_container(button)
 	return button
+
+
 
 func create_category(category, category_int=-1):
 	var scene = BUTTON_CATEGORY_CONTAINER_SCENE.instance()
@@ -371,7 +615,10 @@ func create_category(category, category_int=-1):
 	scene.connect("prediction_selected", self, "_on_prediction_selected", [category])
 	scene.game = game
 	scene.player_id = player_id
+	scene.connect("request_focus", self, "set_focused_container", [scene])
 	$"%CategoryContainer".add_child(scene)
+
+
 
 func _on_prediction_selected(selected_category):
 	for category in button_category_containers:
@@ -436,11 +683,14 @@ func _send_ui_action(action=null):
 			$"%FeintButton".set_disabled(!current_button.state.can_feint())
 		else:
 			$"%FeintButton".set_disabled(true)
-		$"%FeintButton".modulate = Color.white if fighter.feints > 0 else Color("d440b6")
+		_refresh_feint_tint()
 		if !$"%FeintButton".disabled:
 			$"%FeintButton".set_disabled(!fighter_extra.can_feint)
 			if $"%FeintButton".disabled:
 				$"%FeintButton".pressed = false
+
+func _refresh_feint_tint():
+	$"%FeintButton".modulate = Color.white if fighter.feints > 0 else Color("d440b6")
 
 func extra_updated():
 	if fighter_extra:
@@ -456,6 +706,8 @@ func extra_updated():
 		$"%FeintButton".set_disabled(true)
 #	on_action_selected(current_action, current_button)
 	send_ui_action()
+
+
 
 func on_action_selected(action, button):
 	button_pressed = true
@@ -498,6 +750,8 @@ func on_action_selected(action, button):
 		$"%FeintButton".set_pressed_no_signal(false)
 	send_ui_action()
 
+
+
 func show_button_data_node(button):
 	yield(get_tree(), "idle_frame")
 	button.data_node.show()
@@ -521,6 +775,8 @@ func get_extra() -> Dictionary:
 	return extra
 
 func on_action_submitted(action, data=null, extra=null):
+	if !active:
+		return
 	active = false
 	extra = get_extra() if extra == null else extra
 #	hide()
@@ -751,7 +1007,7 @@ func activate(refresh=true):
 		$"%UndoButton".set_disabled(true)
 	else:
 		$"%UndoButton".set_disabled(false)
-	if Network.multiplayer_active or SteamLobby.SPECTATING:
+	if Network.multiplayer_active or SteamLobby.SPECTATING or Network.relay_spectating:
 		$"%UndoButton".hide()
 #	$"%ReverseButton".set_pressed_no_signal(false)
 	$"%ReverseButton".set_disabled(true)
@@ -761,6 +1017,8 @@ func activate(refresh=true):
 	current_action = null
 	current_button = null
 	
+	# resetting commit state here might break things but i managed to keep the changes
+	# localized to network so it's fine smile
 	Network.turns_ready = {
 		1: false,
 		2: false
@@ -839,6 +1097,14 @@ func activate(refresh=true):
 			var input = Network.p2_undo_action
 			on_action_submitted(input["action"], input["data"], input["extra"])
 			Network.p2_undo_action = null
+	
+	if not is_instance_valid(mobile_focused_category) or not mobile_focused_category.visible:
+		var focus_priority_list = ["Movement", "Attack", "Special", "Super", "Defense"]
+		for cat_name in focus_priority_list:
+			if button_category_containers.has(cat_name) and button_category_containers[cat_name].visible:
+				set_focused_container(button_category_containers[cat_name])
+				break
+	
 
 
 func _on_DIContainer_mouse_entered():

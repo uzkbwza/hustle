@@ -378,40 +378,29 @@ func _ready():
 	if not Engine.editor_hint:
 		panel.connect("mouse_entered", self, "_on_plot_mouse_entered")
 		panel.connect("mouse_exited", self, "_on_plot_mouse_exited")
-		panel.connect("mouse_input_event", self, "_on_plot_mouse_input_event")
-
-	$UpdateTimer.connect("timeout", self, "_on_update_timer_timeout")
+		update_timer.connect("timeout", self, "_on_update_timer_timeout")
 
 	panel.parent = self
 	
 	default_value = get_default_value()
 	update_value(default_value, false)
+	_last_emitted_value = Vector2(-999999, -999999)
 
 func _process(_delta):
 	if Engine.editor_hint: return
-	if not visible: return
+	if not is_visible_in_tree():
+		_reset_drag_state()
+		return
 
-	var game = Global.current_game
-	if is_instance_valid(game):
-		if was_game_paused and not game.game_paused:
-			_on_plot_mouse_exited()
-			mouse_clicked = false
-		was_game_paused = game.game_paused
+	_handle_game_pause_state()
 
-	if mouse_over and mouse_clicked:
-		update_value()
-
-	if buffer_changed:
-		buffer_changed = false
-		if is_visible_in_tree():
-			call_deferred("emit_signal", "data_changed")
-
-	var rect = get_global_rect()
+	var rect = _get_expanded_rect()
 	var mouse_position = get_global_mouse_position()
 	if (not rect.has_point(mouse_position)):
-		if not get_parent().visible:
-			mouse_clicked = false
+		if not mouse_clicked and not touch_dragging:
 			mouse_over = false
+			if Hotkeys.hovered_xy_plot == self:
+				Hotkeys.hovered_xy_plot = null
 	
 func update():
 	if panel:
@@ -419,6 +408,156 @@ func update():
 	if nub:
 		nub.update()
 	.update()
+
+func _input(event):
+	if Engine.editor_hint or not is_visible_in_tree():
+		return
+	
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if Global.is_point_over_window(event.position, self):
+				return
+			_handle_touch_event(event)
+		else:
+			_handle_touch_release(event)
+	elif event is InputEventScreenDrag:
+		_handle_drag_event(event)
+	elif event is InputEventMouseMotion:
+		_handle_mouse_motion(event)
+	elif event is InputEventMouseButton:
+		if event.pressed and Global.is_point_over_window(get_global_mouse_position(), self):
+			return
+		_handle_mouse_button(event)
+
+func _get_expanded_rect():
+	var rect = panel.get_global_rect()
+	return rect.grow(TOUCH_AREA_EXPANSION)
+
+func _handle_mouse_motion(event: InputEventMouseMotion):
+	if mouse_clicked:
+		last_drag_screen_pos = get_global_mouse_position()
+		_update_value_impl(null, true, false, last_drag_screen_pos)
+
+func _handle_mouse_button(event: InputEventMouseButton):
+	if event.button_index == BUTTON_LEFT:
+		if event.pressed:
+			var press_pos = get_global_mouse_position()
+			if panel.get_global_rect().has_point(press_pos):
+				mouse_clicked = true
+				last_drag_screen_pos = press_pos
+				_update_value_impl(null, true, false, press_pos)
+				_start_update_timer()
+		else:
+			if mouse_clicked:
+				last_drag_screen_pos = get_global_mouse_position()
+				_update_value_impl(null, true, false, last_drag_screen_pos)
+				_emit_if_changed()
+			mouse_clicked = false
+			update_timer.stop()
+			if buffer_update:
+				buffer_changed = true
+				buffer_update = false
+	elif event.button_index == BUTTON_RIGHT:
+		if event.pressed:
+			var right_pos = get_global_mouse_position()
+			if panel.get_global_rect().has_point(right_pos):
+				update_value(get_default_value())
+				_emit_data_changed()
+
+func _handle_touch_event(event: InputEventScreenTouch):
+	if touch_id != -1 and event.index != touch_id:
+		return
+	var pos = event.position
+	if panel.get_global_rect().has_point(pos):
+		var now = Time.get_ticks_msec() / 1000.0
+		if now - last_tap_time <= DOUBLE_TAP_TIME and pos.distance_to(last_tap_pos) <= DOUBLE_TAP_DIST:
+			last_tap_time = 0.0
+			mouse_clicked = false
+			touch_dragging = false
+			touch_pending = false
+			touch_id = -1
+			update_timer.stop()
+			UIManager.hide_touch_readout(self)
+			update_value(get_default_value())
+			_emit_data_changed()
+			return
+		last_tap_time = now
+		last_tap_pos = pos
+		_begin_touch_drag(event.index, pos)
+
+func _begin_touch_drag(index, pos):
+	touch_pending = false
+	touch_dragging = true
+	touch_id = index
+	last_drag_screen_pos = pos
+	_update_value_impl(null, true, false, pos)
+	_start_update_timer()
+	buffer_update = false
+	_show_touch_readout(pos)
+
+func _handle_touch_release(event: InputEventScreenTouch):
+	if event.index != touch_id:
+		return
+	if touch_dragging:
+		_update_value_impl(null, true, false, last_drag_screen_pos)
+		_emit_if_changed()
+	touch_dragging = false
+	touch_pending = false
+	touch_id = -1
+	update_timer.stop()
+	UIManager.hide_touch_readout(self)
+	if not mouse_over:
+		x_label.hide()
+		y_label.hide()
+	if buffer_update:
+		buffer_changed = true
+		buffer_update = false
+
+func _handle_drag_event(event: InputEventScreenDrag):
+	if event.index != touch_id:
+		return
+
+	if touch_pending:
+		if event.position.distance_to(touch_start_pos) < TOUCH_DRAG_THRESHOLD:
+			return
+		_begin_touch_drag(event.index, event.position)
+
+	if not touch_dragging:
+		return
+
+	last_drag_screen_pos = event.position
+	_update_value_impl(null, true, false, event.position)
+	_show_touch_readout(event.position)
+
+func _show_touch_readout(screen_pos):
+	if not Global.is_mobile_device:
+		return
+	var data = get_data()
+	x_label.show()
+	y_label.show()
+	UIManager.show_touch_readout(self, _signed_value(data.x) + "   " + _signed_value(data.y), screen_pos)
+
+func _signed_value(value):
+	var number = int(value)
+	if number > 0:
+		return "+" + str(number)
+	return str(number)
+
+func _emit_data_changed():
+	if not is_visible_in_tree():
+		return
+	var data = as_percentage_int_vec(value_float)
+	_last_emitted_value = Vector2(data.x, data.y)
+	emit_signal("data_changed")
+
+func _emit_if_changed():
+	if not is_visible_in_tree():
+		return
+	var data = as_percentage_int_vec(value_float)
+	if int(_last_emitted_value.x) == data.x and int(_last_emitted_value.y) == data.y:
+		return
+	emit_signal("data_changed")
+	_last_emitted_value = Vector2(data.x, data.y)
 
 ################################################################################
 ################################ container logic ###############################
@@ -483,17 +622,66 @@ var buffer_changed = false
 var buffer_update = false
 var was_game_paused = false
 
+var touch_dragging = false
+var touch_pending = false
+var touch_start_pos = Vector2()
+var touch_id = -1
+var last_drag_screen_pos = Vector2()
+var last_tap_time = 0.0
+var last_tap_pos = Vector2()
+
+const TOUCH_AREA_EXPANSION = 20.0
+const TOUCH_DRAG_THRESHOLD = 10.0
+const DOUBLE_TAP_TIME = 0.3
+const DOUBLE_TAP_DIST = 40.0
+
 const PERCENT_MAX = 100
 
 var value_float = Vector2()
+var _last_emitted_value = Vector2(-9999, -9999)
 var last_di_pos = null
 
 const SNAP_AMOUNT = 0.1
 
+func _is_dragging():
+	return mouse_clicked or touch_dragging
+
+func _start_update_timer():
+	if not Global.quick_cast_xyplot:
+		update_timer.stop()
+		return
+	_emit_if_changed()
+	update_timer.start(get_update_speed())
+
 func _on_update_timer_timeout():
-	if mouse_clicked and mouse_over:
-		emit_signal("data_changed")
-		update_timer.start(get_update_speed())
+	if not is_visible_in_tree() or not _is_dragging():
+		return
+	_emit_if_changed()
+	update_timer.start(get_update_speed())
+
+func get_update_speed():
+	return ((1.0 + (1.0 / Global.get_ghost_speed_modifier())) / 2.0) * 0.3
+
+func _handle_game_pause_state():
+	if Engine.editor_hint:
+		return
+	var game = Global.current_game
+	if not is_instance_valid(game):
+		return
+	if was_game_paused and not game.game_paused:
+		_on_plot_mouse_exited()
+		_reset_drag_state()
+		last_tap_time = 0.0
+	was_game_paused = game.game_paused
+
+func _reset_drag_state():
+	mouse_clicked = false
+	touch_dragging = false
+	touch_pending = false
+	touch_id = -1
+	UIManager.hide_touch_readout(self)
+	if update_timer:
+		update_timer.stop()
 
 func _on_plot_mouse_entered():
 	mouse_over = true
@@ -503,33 +691,11 @@ func _on_plot_mouse_entered():
 
 func _on_plot_mouse_exited():
 	mouse_over = false
-	if not mouse_clicked:
+	if not mouse_clicked and not touch_dragging:
 		x_label.hide()
 		y_label.hide()
-	if Hotkeys.hovered_xy_plot == self:
+	if Hotkeys.hovered_xy_plot == self and not mouse_clicked and not touch_dragging:
 		Hotkeys.hovered_xy_plot = null
-
-func get_update_speed():
-	return ((1.0 + (1.0 / Global.get_ghost_speed_modifier())) / 2.0) * 0.3
-	pass
-
-func _on_plot_mouse_input_event(event:InputEventMouseButton):
-	if event.button_index == BUTTON_LEFT:
-		if event.pressed:
-			if mouse_over:
-				mouse_clicked = true
-				update_timer.start(get_update_speed())
-				call_deferred("emit_signal", "data_changed")
-		else:
-			mouse_clicked = false
-			if buffer_update:
-				buffer_changed = true
-				buffer_update = false
-	if event.button_index == BUTTON_RIGHT:
-		if event.pressed:
-			if mouse_over:
-				update_value(get_default_value())
-				call_deferred("emit_signal", "data_changed")
 
 var panel_radius = plot_panel_size.x
 
@@ -548,7 +714,10 @@ func midpoint():
 	
 	return Vector2(pos_x, pos_y)
 
-func update_value(p = null, set_buffer_update = true, ignore_snap = false):
+func update_value(p = null, set_buffer_update = true, ignore_snap = false, screen_pos = null):
+	_update_value_impl(p, set_buffer_update, ignore_snap, screen_pos)
+
+func _update_value_impl(p = null, set_buffer_update = true, ignore_snap = false, screen_pos = null):
 	var limit_center = get_limit_center()
 	var limit_range = get_limit_range()
 
@@ -559,7 +728,12 @@ func update_value(p = null, set_buffer_update = true, ignore_snap = false):
 	
 	var point
 	if p == null:
-		var mpos = panel.get_local_mouse_position()
+		var mpos
+		if screen_pos != null:
+			var panel_global_pos = panel.get_global_position()
+			mpos = screen_pos - panel_global_pos
+		else:
+			mpos = panel.get_local_mouse_position()
 		point = (mpos - midpoint).limit_length(panel_radius)
 	else :
 		point = p

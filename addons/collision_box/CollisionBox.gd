@@ -111,9 +111,11 @@ func overlaps(box: CollisionBox):
 	if get("IS_SWEPT"):
 		return false
 
-	var aabb1 = get_aabb()
-	var aabb2 = box.get_aabb()
-	return !(aabb1.x1 > aabb2.x2 or aabb1.x2 < aabb2.x1 or aabb1.y1 > aabb2.y2 or aabb1.y2 < aabb2.y1)
+	var a1x = x_facing() + pos_x
+	var a1y = y + pos_y
+	var b1x = box.x_facing() + box.pos_x
+	var b1y = box.y + box.pos_y
+	return !(a1x - width > b1x + box.width or a1x + width < b1x - box.width or a1y - height > b1y + box.height or a1y + height < b1y - box.height)
 
 func get_rect_float():
 	var aabb = get_aabb()

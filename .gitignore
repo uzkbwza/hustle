@@ -11,3 +11,24 @@ export_presets.cfg
 data_*/
 
 workspace/
+
+# Ignore the Android compiler, for some reason it replicates the entire project inside it - VineRaio
+android/build/*
+!android/build/src/
+android/build/src/*
+!android/build/src/com/
+android/build/src/com/*
+!android/build/src/com/godot/
+android/build/src/com/godot/*
+!android/build/src/com/godot/game/
+android/build/src/com/godot/game/*
+!android/build/src/com/godot/game/GodotApp.java
+
+# Android signing keys (never commit)
+*.keystore
+*.jks
+*.credentials.txt
+
+# mod.io credentials (never commit; copy modio.cfg.example to modio.cfg)
+modloader/modio/modio.cfg
+/tools

@@ -344,12 +344,13 @@ func get_real_victim_hitlag():
 	else:
 		return victim_hitlag
 
+# depricated, left for mods that may require it
 func otg_check(obj):
 	return !obj.is_otg() or hits_otg
 
 func save_hit_object(obj):
 	for hitbox in grouped_hitboxes:
-		hitbox.hit_objects.append(obj.name)
+		hitbox.hit_objects.append(obj.obj_name)
 
 func already_hit_object(obj):
 	for hitbox in grouped_hitboxes:
@@ -357,7 +358,9 @@ func already_hit_object(obj):
 			return true
 
 func hit(obj):
-	if !(obj.name in hit_objects) and (!obj.invulnerable or hitbox_type == HitboxType.ThrowHit) and otg_check(obj):
+	if obj.is_invulnerable_to(self, host):
+		return
+	if !(obj.obj_name in hit_objects) and (!obj.invulnerable or hitbox_type == HitboxType.ThrowHit):
 		var camera = host.get_camera()
 		var dir = get_dir_float(true)
 		if grounded_hit_state is String and grounded_hit_state == "HurtGrounded" and obj.is_grounded():
@@ -386,9 +389,6 @@ func hit(obj):
 				emit_signal("got_parried")
 			if obj.can_counter_hitbox(self):
 				can_hit = false
-			if obj.on_the_ground:
-				if !hits_otg:
-					can_hit = false
 
 			if !hits_vs_dizzy:
 				if obj.current_state().state_name == "HurtDizzy":
@@ -436,7 +436,7 @@ func can_draw_box():
 func add_hit_object(obj_name):
 	for hitbox in grouped_hitboxes:
 		if !(obj_name in hitbox.hit_objects):
-			hitbox.hit_objects.append(hitbox)
+			hitbox.hit_objects.append(obj_name)
 
 func reset_hit_objects():
 	hit_objects.clear()

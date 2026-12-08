@@ -261,5 +261,5 @@ anims/invalid_username = SubResource( 2 )
 
 [node name="ChallengeSound" type="AudioStreamPlayer" parent="."]
 stream = ExtResource( 3 )
-volume_db = -5.0
+volume_db = -15.0
 bus = "UI"

@@ -48,6 +48,9 @@ func _ready():
 	start_button.connect("pressed", self, "_on_start_pressed")
 	item_list.connect("item_selected", self, "_on_match_clicked")
 	$"%BackButton".connect("pressed", self, "_on_back_button_pressed")
+	if UIManager.is_connected("swiped_back", self, "_on_back_button_pressed"):
+		UIManager.disconnect("swiped_back", self, "_on_back_button_pressed")
+	UIManager.connect("swiped_back", self, "_on_back_button_pressed")
 	$"%RefreshTimer".connect("timeout", self, "_on_refresh_timer_timeout")
 	$"%RoomCodeEdit".connect("text_changed", self, "_on_room_code_edit_text_changed")
 	$"%IPEdit".connect("text_changed", self, "_on_ip_edit_text_changed")
@@ -56,6 +59,15 @@ func _ready():
 	experimental_mode = "unstable" in Global.VERSION
 	if experimental_mode:
 		$MatchmakingDisabledLabel.show()
+
+	UIManager.register_menu(self, [
+		$"%NetworkSetupScreen",
+		$"%NameEdit", $"%ServerList", $"%RoomCodeDisplay",
+		$"%ConnectContainer", $"%HostContainer", $"%JoinContainer",
+		$"%HostButton", $"%PublicButton", $"%JoinButton",
+		$"%IPEdit", $"%RoomCodeEdit", $"%PortEdit",
+		$"%NetworkStartButton", $"%BackButton",
+	])
 
 func _on_server_list_item_selected(item):
 	Global.save_option(item, "default_dojo")
@@ -77,10 +89,7 @@ func _on_refresh_timer_timeout():
 		$"%RefreshTimer".stop()
 
 func get_server_address():
-#	if SteamHustle.STARTED:
-		return steam_dojo
-#	else:
-#		return servers[$"%ServerList".selected]
+	return "ws://168.235.104.144:52450"
 
 func _on_room_code_edit_text_changed(text):
 	if !direct_connect:
@@ -95,7 +104,7 @@ func show():
 	showing = true
 	var player_data = Global.get_player_data()
 	if player_data.has("username"):
-		name_edit.text = player_data.username
+		name_edit.text = Global.get_display_name(player_data.username)
 	name_edit.show()
 	name_edit.editable = true
 	join_button.show()
@@ -204,7 +213,9 @@ func _on_join_pressed():
 func save_username():
 	if name_edit.text.strip_edges() == "":
 		name_edit.text = "username"
-	Global.save_player_data({"username": ProfanityFilter.filter(name_edit.text.strip_edges())})
+	var chosen = ProfanityFilter.filter(name_edit.text.strip_edges())
+	Global.custom_name = chosen
+	Global.save_player_data({"username": chosen})
 
 func _on_match_clicked(index):
 	if show_match_list:
@@ -236,6 +247,7 @@ func _on_match_list_received(list):
 			item_list.add_item("%s's room - %s" % [match_.host, match_.code])
 			
 func _on_back_button_pressed():
+	if not visible: return
 	Network.stop_multiplayer()
 	Global.reload()
 

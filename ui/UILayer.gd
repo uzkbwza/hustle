@@ -1,8 +1,19 @@
 extends CanvasLayer
 
+onready var action_buttons = $"%ActionButtons"
 onready var p1_action_buttons = $"%P1ActionButtons"
 onready var p2_action_buttons = $"%P2ActionButtons"
+onready var p1_side_container = $"%ActionButtons/VBoxContainer"
+onready var p2_side_container = $"%ActionButtons/VBoxContainer2"
+onready var replay_fm = $"%FileManagerInterace"
+onready var mod_warning_window = $"%ModWarningWindow"
+const REPLAY_BUTTON_SCENE := preload("res://ui/ReplayWindow/ReplayButton.tscn")
+const REPLAY_BUTTON_SCRIPT := preload("res://ui/ReplayWindow/ReplayButton.gd")
+const MOBILE_BAR_OPEN_ICON := preload("res://ui/ghostsettingsup.png")
+const MOBILE_BAR_CLOSED_ICON := preload("res://ui/ghostsettingsdown.png")
+const BOTTOM_BAR_HEIGHT := 152.0
 var _name_color_publish_timer: Timer
+var keep_clock = false
 
 signal singleplayer_started()
 signal multiplayer_started()
@@ -11,6 +22,13 @@ signal replay_picked_for_challenge(match_data, path)
 signal received_synced_time()
 
 var replay_picker_for_challenge = false
+
+# Replay FM mode: window + per-row toggles + sorter/invert are visible, and
+# replays sort independently within each category (manual / autosave / backup).
+var replay_fm_active = false
+var cur_replay_sort = FileManager.SortMode.DATE
+var cur_replay_inverted := false
+var _pending_replay_selection := []
 #
 #const dark_mode_color = Color("0b0c0f")
 #const light_mode_color = Color("33394b")
@@ -65,12 +83,28 @@ const STEAM_URL = "https://store.steampowered.com/app/2212330"
 const ITCH_URL = "https://ivysly.itch.io/your-only-move-is-hustle"
 var MIN_TURN_TIME = 5.0
 
-onready var lobby = $Lobby
-onready var direct_connect_lobby = $DirectConnectLobby
+onready var lobby = $"%Lobby"
+onready var direct_connect_lobby = $"%DirectConnectLobby"
+var online_warning_screen = null
+var online_warning_pending_method = ""
+var online_warning_accepted = false
 onready var p1_turn_timer = $"%P1TurnTimer"
 onready var p2_turn_timer = $"%P2TurnTimer"
+var _timer_last_ticks_usec = 0
 onready var block_advantage_label = $"%BlockAdvantageLabel"
 onready var neutral_label = $"%NeutralLabel"
+
+var _nudge_target = null
+var _nudge_target_conn = null
+const _NUDGE_WINDOW_DEFAULT_POS = Vector2(32, 44)
+var _nudge_xy_step = 0.01
+var _nudge_slider_step = 1.0
+
+var _mobile_sync_guard = false
+var _bottom_adjustments_mode = false
+var _bottom_collapsed = false
+var _pred_default_captured = false
+var _pred_panel_default_pos = Vector2.ZERO
 
 var p1_synced_time = null
 var p2_synced_time = null
@@ -98,6 +132,7 @@ onready var global_option_check_buttons = {
 	$"%EnableAurasButton": "enable_custom_particles",
 	$"%EnableHitsparksButton": "enable_custom_hit_sparks",
 	$"%ShowCommunityEventsButton": "show_community_events",
+	$"%ShowSelectionArtButton": "show_selection_art",
 	$"%EnableEmotes": "enable_emotes",
 	$"%LastMoveIndicatorButton": "show_last_move_indicators",
 	$"%ProjectileOwnersButton": "show_projectile_owners",
@@ -109,21 +144,28 @@ onready var global_option_check_buttons = {
 	$"%ExtraFreezeFrames": "replay_extra_freeze_frames",
 	$"%EnableReplayBackups": "enable_replay_backups",
 	$"%XYPlotInvertSnapButton": "xyplot_invert_snap",
+	$"%QuickCastHSliderButton": "quick_cast_hslider",
+	$"%QuickCastXYPlotButton": "quick_cast_xyplot",
 	$"%HealthCountButton": "show_health_count",
 	$"%NextTurnHudButton": "show_next_turn_info_hud",
 	$"%ShowNextTurnOnCharsButton": "show_next_turn_info_on_chars",
+	$"%TouchReadoutButton": "touch_readout_enabled",
 #	$"%SingleplayerForfeitButton": "forfeit_buttons_enabled",
 }
 
 func _enter_tree():
-	if Global.character_select_node == null:
+	if not is_instance_valid(Global.character_select_node):
 		Global.character_select_node = $"%CharacterSelect"
 	else:
+		var css_index = $"%CharacterSelect".get_index()
 		$"%CharacterSelect".free()
 		var css: Node = Global.character_select_node
+		if css.get_parent() != null:
+			css.get_parent().remove_child(css)
 		add_child(css)
-		move_child(css, 15)
+		move_child(css, clamp(css_index, 0, get_child_count() - 1))
 		css.name = "CharacterSelect"
+		Global._restore_character_select_owners(css, owner)
 		css.owner = owner
 		css.unique_name_in_owner = true
 		css.reset()
@@ -131,7 +173,6 @@ func _enter_tree():
 func _ready():
 	if Global.winws_detected:
 #		$"%MultiplayerButton".disabled = true
-		$"%SteamMultiplayerButton".disabled = true
 		$"%WinwsLabel".show()
 	if not Global.XY_SNAP_TOGGLE_ENABLED:
 		# XY plots always snap when the toggle feature flag is off — hide the
@@ -142,9 +183,7 @@ func _ready():
 	
 	$"%SingleplayerButton".connect("pressed", self, "_on_singleplayer_pressed")
 	$"%MultiplayerButton".connect("pressed", self, "_on_multiplayer_pressed")
-	$"%SteamMultiplayerButton".connect("pressed", self, "_on_steam_multiplayer_pressed")
 	$"%CustomizeButton".connect("pressed", self, "_on_customize_pressed")
-	$"%DirectConnectButton".connect("pressed", self, "_on_direct_connect_button_pressed")
 	$"%RematchButton".connect("pressed", self, "_on_rematch_button_pressed")
 	$"%QuitButton".connect("pressed", self, "_on_quit_button_pressed")
 	$"%QuitToMainMenuButton".connect("pressed", self, "_on_quit_button_pressed")
@@ -154,6 +193,12 @@ func _ready():
 	$"%ReplayButton".connect("pressed", self, "_on_view_replays_button_pressed")
 	$"%ReplayCancelButton".connect("pressed", self, "_on_replay_cancel_pressed")
 	$"%OpenReplayFolderButton".connect("pressed", self, "open_replay_folder")
+	$"%ReplayFileManagerButton".connect("toggled", self, "_on_replay_fm_toggled")
+	$"%Sorter".connect("pressed", self, "_on_replay_sorter_pressed")
+	$"%SortInvert".connect("toggled", self, "_on_replay_sort_invert_toggled")
+	$"%AllOnButton".connect("pressed", self, "_on_replay_all_toggled", [true])
+	$"%AllOffButton".connect("pressed", self, "_on_replay_all_toggled", [false])
+	_setup_replay_file_manager()
 	$"%P1ActionButtons".connect("turn_ended", self, "end_turn_for", [1])
 	$"%P2ActionButtons".connect("turn_ended", self, "end_turn_for", [2])
 	$"%ShowAutosavedReplays".connect("pressed", self, "_on_view_replays_button_pressed")
@@ -197,7 +242,19 @@ func _ready():
 		# it, but UILayer._ready re-runs on each Global.reload(), so without this
 		# the window reappears every time the main scene reloads.
 		Global.mods_disabled_by_version_transition = false
-		$"%ModWarningWindow".start()
+		if Global.mods_disabled_by_crash:
+			mod_warning_window.get_node("%Label").hide()
+			mod_warning_window.get_node("%Crash").show()
+			Global.mods_disabled_by_crash = false
+		
+		mod_warning_window.start()
+
+	mod_warning_window.connect("update_requested", ModIO, "update_issue")
+	mod_warning_window.connect("unsubscribe_requested", ModIO, "unsubscribe_issue")
+	mod_warning_window.connect("issues_dismissed", ModIO, "dismiss_keys")
+	if not ModIO.is_connected("issues_changed", self, "_on_mod_issues_changed"):
+		ModIO.connect("issues_changed", self, "_on_mod_issues_changed")
+	ModIO.check()
 
 	SteamLobby.connect("join_lobby_success", self, "_on_join_lobby_success")
 	$"%OptionsContainer".hide()
@@ -214,6 +271,7 @@ func _ready():
 	$"%CreditsButton".connect("pressed", $"%Credits", "show")
 	$"%CreditsButton".connect("pressed", $"%MainMenu", "hide")
 	$"%PauseOptionsButton".connect("pressed", $"%OptionsContainer", "show")
+	_register_ui_scaling()
 	$"%MusicButton".set_pressed_no_signal(Global.music_enabled)
 	$"%MusicButton".connect("toggled", self, "_on_music_button_toggled")
 	$"%MasterSlider".set_value(Global.master_value)
@@ -287,29 +345,588 @@ func _ready():
 #		$"%MultiplayerButton".text = "Multiplayer (Legacy)"
 	
 	$NetworkSyncTimer.connect("timeout", self, "_on_network_timer_timeout")
+	Network.connect("resim_denied", self, "_on_resim_denied")
 	quit_on_rematch = false
 	for node in global_option_check_buttons:
 		node.set_pressed_no_signal(Global.get(global_option_check_buttons[node]))
 		node.connect("toggled", self, "_on_global_option_toggled", [global_option_check_buttons[node]])
+	$"%TouchReadoutSizeSlider".set_value(Global.touch_readout_size)
+	$"%TouchReadoutSizeSlider".connect("value_changed", self, "_on_touch_readout_size_changed")
+	
+	$"%OpenMenuButton".connect("pressed", self, "pause")
+	$"%MobileBarToggleButton".connect("toggled", self, "_on_mobile_bar_toggled")
+	$"%BottomBarToggleButton".connect("pressed", self, "_on_close_prediction_settings_pressed")
+	$"%ChatButton".connect("pressed", self, "_on_chat_button_pressed")
+	$"%MobileReplayButton".connect("pressed", self, "_on_mobile_replay_button_pressed")
+	$"%ArrowsButton".connect("pressed", self, "_on_arrows_button_pressed")
+	$"%MobileHelpButton".connect("pressed", self, "toggle_help_screen")
+	$"%MobileResetZoomButton".connect("pressed", self, "_on_reset_zoom_pressed")
+	_setup_bottom_bar_buttons()
+	var nudge_win = $"%MobileNudgeWindow"
+	nudge_win.get_node("%MobileNudgeClose").connect("pressed", self, "_on_nudge_close_pressed")
+	nudge_win.get_node("%MobileNudgeUp").connect("pressed", self, "_on_nudge_up_pressed")
+	nudge_win.get_node("%MobileNudgeDown").connect("pressed", self, "_on_nudge_down_pressed")
+	nudge_win.get_node("%MobileNudgeLeft").connect("pressed", self, "_on_nudge_left_pressed")
+	nudge_win.get_node("%MobileNudgeRight").connect("pressed", self, "_on_nudge_right_pressed")
+	nudge_win.get_node("%MobileNudgeInput").connect("text_entered", self, "_on_nudge_input_submitted")
+	nudge_win.get_node("%MobileNudgeApply").connect("pressed", self, "_on_nudge_apply_pressed")
+	nudge_win.get_node("%MobileNudgeMultiplier").connect("text_changed", self, "_on_nudge_multiplier_changed")
+	nudge_win.get_node("%MobileNudgeMultiplier").connect("text_entered", self, "_on_nudge_multiplier_entered")
+	nudge_win.get_node("%MobileNudgeSliderMult").connect("text_changed", self, "_on_nudge_slider_mult_changed")
+	nudge_win.get_node("%MobileNudgeSliderMult").connect("text_entered", self, "_on_nudge_slider_mult_entered")
+	_setup_mobile_prediction_controls()
+	
+	Global.connect("mobile_ui_changed", self, "adjust_ui")
+	adjust_ui(Global.mobile_ui)
 	
 	$"%HelpScreen".hide()
-	if SteamLobby.LOBBY_ID != 0:
+	if SteamLobby.return_to_lobby_list:
+		SteamLobby.return_to_lobby_list = false
+		call_deferred("_on_steam_multiplayer_pressed")
+	elif SteamLobby.LOBBY_ID != 0:
 		yield(get_tree(), "idle_frame") 
 #		yield(get_tree(), "idle_frame")
 		_on_join_lobby_success()
 	$"%CharacterSelect".connect("opened", self, "reset_ui")
-#	$"CharacterSelect".connect("opened", self, "reset_ui")
 	yield(get_tree(), "idle_frame")
-	
+
+
+
+func adjust_ui(is_mobile):
+	_apply_mobile_bar_visibility(is_mobile)
+	$"%MobilePredictionPanel".visible = false
+	$"%MobilePlayerSeperator".rect_min_size.y = 110 if is_mobile else 70
+	$"%OpenReplayFolderButton".visible = not Global.is_mobile_device
+	$"%SteamBetaReplayTip".visible = not Global.is_mobile_device
+	if Global.is_mobile_device:
+		$"%OldVersionConfirmDialog".get_node("VBoxContainer/Contents/OldVersionContentVBox/OldVersionMessageLabel").text = "This replay is from an old version. Load it anyway?"
+	$"%PredictionSettingsOpenButton".hide()
+	if is_mobile:
+		_bottom_adjustments_mode = false
+	# OptionsBarContainer visibility is owned by _apply_bottom_bar_visibility so
+	# BottomBar and this screen can't fight over it.
+	_apply_bottom_bar_visibility(not is_mobile)
+	_adjust_mobile_advice_labels(is_mobile)
+	_adjust_nudge_window(is_mobile)
+
+func _register_ui_scaling():
+	UIManager.register_menu(self, [
+		$"%PausePanel",
+		$"%ResumeButton", $"%ReplayName", $"%SaveReplayButton", $"%SaveStylesButton",
+		$"%StyleName", $"%SaveP1StyleButton", $"%SaveP2StyleButton", $"%StyleBackButton",
+		$"%PauseOptionsButton", $"%QuitToMainMenuButton", $"%ForfeitButton",
+		$"%PostGameButtons", $"%RematchButton", $"%QuitButton",
+		$"%ReplayWindow", $"%ReplaySearchRow", $"%ReplaySearchEdit", $"%VersionModeButton",
+		$"%NoMissingCharactersToggle", $"%ReplayFMRow", $"%Sorter", $"%SortInvert",
+		$"%AllOnButton", $"%AllOffButton", $"%OpenReplayFolderButton",
+		$"%ShowAutosavedReplays", $"%ShowBackupReplays", $"%ReplayFileManagerButton",
+		$"%ReplayCancelButton",
+		$"%ResetZoomButton", $"%PredictionSettingsOpenButton", $"%HelpButton",
+		$"%MobileBarToggleButton", $"%BottomBarToggleButton", $"%MobileMatchButtons",
+		$"%BottomPredictionsButton", $"%BottomReplayButton", $"%BottomMenuButton",
+		$"%BottomChatButton", $"%BottomNudgeButton", $"%BottomHudButton",
+		$"%BottomLockInButton", $"%BottomWatchReplayButton", $"%BottomEditReplayButton",
+		$"%MissingCharConfirmDialog", $"%OldVersionConfirmDialog",
+	])
+	UIManager.register_control($"%ReplayControls", [
+		$"%ReplayControls".get_node("%ShowButton"),
+		$"%ReplayControls".get_node("%PlayReplayButton"),
+		$"%ReplayControls".get_node("%EditReplayButton"),
+		$"%ReplayControls".get_node("%PauseButton"),
+		$"%ReplayControls".get_node("%FrameAdvance"),
+		$"%ReplayControls".get_node("%PlaybackSpeed"),
+	])
+
+func _apply_mobile_bar_visibility(is_mobile):
+	var show_mobile_buttons = is_mobile
+	$"%ChatButton".visible = show_mobile_buttons
+	$"%MobileReplayButton".visible = show_mobile_buttons and !Network.multiplayer_active
+	$"%ArrowsButton".visible = show_mobile_buttons
+	$"%MobilePredictionsButton".visible = show_mobile_buttons
+
+func _apply_bottom_bar_visibility(is_desktop):
+	var p1 = get_node_or_null("%P1ActionButtons")
+	var p2 = get_node_or_null("%P2ActionButtons")
+	var actions_visible = p1 != null and p2 != null and (p1.visible or p2.visible)
+	var enabled = is_desktop and (actions_visible or Global.is_mobile_device)
+	$"%OptionsBarContainer".visible = enabled
+	$"%OptionsBar".visible = enabled
+	$"%BottomBarToggleButton".visible = enabled and _bottom_adjustments_mode
+	var show_adjustments = enabled and _bottom_adjustments_mode
+	var replay_buttons = [$"%BottomReplayButton", $"%BottomWatchReplayButton", $"%BottomEditReplayButton"]
+	for button in _bottom_menu_buttons():
+		var available = !Network.multiplayer_active or not replay_buttons.has(button)
+		button.visible = enabled and not show_adjustments and not _bottom_collapsed and available
+	for control in _bottom_adjustment_controls():
+		control.visible = show_adjustments
+	var collapse_button = get_node_or_null("%BottomCollapseButton")
+	if collapse_button != null:
+		collapse_button.visible = enabled and not show_adjustments
+		collapse_button.icon = MOBILE_BAR_OPEN_ICON if _bottom_collapsed else MOBILE_BAR_CLOSED_ICON
+		collapse_button.hint_tooltip = "Show the action bar buttons" if _bottom_collapsed else "Hide the action bar buttons"
+
+func _bottom_menu_buttons():
+	return [
+		$"%BottomPredictionsButton", $"%BottomNudgeButton", $"%BottomReplayButton",
+		$"%BottomMenuButton", $"%BottomChatButton", $"%BottomHudButton",
+		$"%BottomLockInButton", $"%BottomWatchReplayButton", $"%BottomEditReplayButton",
+	]
+
+func _bottom_adjustment_controls():
+	return [
+		$"%GhostButton", $"%AfterimageButton", $"%FreezeOnMyTurn", $"%FreezeSound",
+		$"%GhostSpeed", $"%ClearParticlesButton",
+	]
+
+func _setup_bottom_bar_buttons():
+	$"%BottomPredictionsButton".connect("pressed", self, "_on_bottom_predictions_pressed")
+	$"%BottomReplayButton".connect("pressed", self, "_on_mobile_replay_button_pressed")
+	$"%BottomMenuButton".connect("pressed", self, "pause")
+	$"%BottomChatButton".connect("pressed", self, "_on_chat_button_pressed")
+	$"%BottomNudgeButton".connect("pressed", self, "_on_arrows_button_pressed")
+	$"%BottomCollapseButton".connect("pressed", self, "_on_bottom_collapse_pressed")
+	Hotkeys.connect("binding_changed", self, "_refresh_bottom_bar_labels")
+	_refresh_bottom_bar_labels()
+
+func _refresh_bottom_bar_labels(_action = ""):
+	_set_button_keybind($"%BottomPredictionsButton", "Predictions", Hotkeys.TOGGLE_PREDICTIONS_MENU)
+	_set_button_keybind($"%BottomNudgeButton", "Nudge", Hotkeys.TOGGLE_NUDGE_MENU)
+	_set_button_keybind($"%BottomReplayButton", "Playback", Hotkeys.TOGGLE_PLAYBACK_CONTROLS)
+	_set_button_keybind($"%BottomMenuButton", "Menu", Hotkeys.PAUSE)
+	_set_button_keybind($"%BottomChatButton", "Chat", Hotkeys.OPEN_CHAT)
+	_set_button_keybind($"%BottomHudButton", "HUD", Hotkeys.TOGGLE_HUD)
+	_set_button_keybind($"%BottomLockInButton", "Lock In", Hotkeys.LOCK_IN)
+	_set_button_keybind($"%BottomWatchReplayButton", "Watch", Hotkeys.WATCH_REPLAY)
+	_set_button_keybind($"%BottomEditReplayButton", "Edit", Hotkeys.EDIT_REPLAY)
+
+func _set_button_keybind(button, label, action):
+	var key = Hotkeys.get_display_name(action) if action != "" else ""
+	button.text = ("%s (%s)" % [label, key]) if key else label
+
+func _on_bottom_predictions_pressed():
+	if Global.mobile_ui:
+		_on_mobile_predictions_pressed()
+		return
+	_bottom_adjustments_mode = not _bottom_adjustments_mode
+	_apply_bottom_bar_visibility(true)
+
+
+func _on_bottom_collapse_pressed():
+	_bottom_collapsed = not _bottom_collapsed
+	var collapse_button = get_node_or_null("%BottomCollapseButton")
+	if collapse_button != null:
+		var bar = collapse_button.get_parent()
+		if bar != null and collapse_button.get_index() != bar.get_child_count() - 1:
+			bar.move_child(collapse_button, bar.get_child_count() - 1)
+	_apply_bottom_bar_visibility(true)
+
+func _on_mobile_bar_toggled(pressed):
+	_apply_mobile_bar_visibility(Global.mobile_ui)
+	$"%MobileBarToggleButton".icon = MOBILE_BAR_OPEN_ICON if pressed else MOBILE_BAR_CLOSED_ICON
+
+func _update_mobile_bar_toggle_position(show_mobile):
+	if show_mobile:
+		return
+	var button = $"%MobileBarToggleButton"
+	if not button.visible:
+		return
+	var label = null
+	for info_name in ["TopInfo", "TopInfoMP", "TopInfoReplay"]:
+		var info = get_node("%" + info_name)
+		if info.visible:
+			label = info
+			break
+	if label == null:
+		return
+	var text_width = label.get_font("font").get_string_size(label.text).x
+	button.rect_position.x = label.rect_position.x + label.rect_size.x * 0.5 + text_width * 0.5 + 6.0
+
+func _adjust_mobile_advice_labels(is_mobile):
+	var adv = $"%AdvantageLabel"
+	var block = $"%BlockAdvantageLabel"
+	if is_mobile:
+		adv.margin_top = 43.0
+		adv.margin_bottom = 57.0
+		block.margin_top = 28.0
+		block.margin_bottom = 42.0
+	else:
+		adv.margin_top = 71.0
+		adv.margin_bottom = 85.0
+		block.margin_top = 56.0
+		block.margin_bottom = 70.0
+
+func _setup_mobile_prediction_controls():
+	$"%MobilePredictionsButton".connect("pressed", self, "_on_mobile_predictions_pressed")
+	$"%MobilePredictionPanel".get_node("%MobilePredictionClose").connect("pressed", self, "_on_mobile_prediction_close")
+	_bind_mobile_toggle("%MobileGhostButton", "%GhostButton")
+	_bind_mobile_toggle("%MobileAfterimageButton", "%AfterimageButton")
+	_bind_mobile_toggle("%MobileFreezeOnMyTurn", "%FreezeOnMyTurn")
+	_bind_mobile_toggle("%MobileFreezeSound", "%FreezeSound")
+	$"%MobilePredictionPanel".get_node("%MobileClearParticlesButton").connect("pressed", self, "_on_ClearParticlesButton_pressed")
+	var speed_pairs = {
+		"%Mobile1Speed": "%1Speed",
+		"%Mobile5Speed": "%5Speed",
+		"%Mobile2Speed": "%2Speed",
+		"%Mobile3Speed": "%3Speed",
+		"%Mobile4Speed": "%4Speed",
+	}
+	for mobile_name in speed_pairs:
+		var mobile_btn = $"%MobilePredictionPanel".get_node(mobile_name)
+		var orig_btn = get_node(speed_pairs[mobile_name])
+		mobile_btn.connect("pressed", self, "_on_mobile_speed_pressed", [orig_btn])
+	$"%GhostSpeed".connect("value_changed", self, "_sync_mobile_speed")
+	call_deferred("_sync_mobile_prediction_controls")
+
+func _bind_mobile_toggle(mobile_name: String, orig_name: String):
+	var mobile_btn = $"%MobilePredictionPanel".get_node(mobile_name)
+	var orig_btn = get_node(orig_name)
+	mobile_btn.set_pressed_no_signal(orig_btn.pressed)
+	mobile_btn.connect("toggled", self, "_on_mobile_toggle", [orig_btn])
+	orig_btn.connect("toggled", self, "_on_original_toggle", [mobile_btn])
+
+func _on_mobile_toggle(pressed, orig_btn):
+	if _mobile_sync_guard or not is_instance_valid(orig_btn):
+		return
+	_mobile_sync_guard = true
+	orig_btn.pressed = pressed
+	orig_btn.emit_signal("pressed")
+	_mobile_sync_guard = false
+
+func _on_original_toggle(pressed, mobile_btn):
+	if _mobile_sync_guard or not is_instance_valid(mobile_btn):
+		return
+	mobile_btn.set_pressed_no_signal(pressed)
+
+func _on_mobile_speed_pressed(orig_btn):
+	if _mobile_sync_guard or not is_instance_valid(orig_btn):
+		return
+	orig_btn.emit_signal("pressed")
+
+func _sync_mobile_speed(speed):
+	var map = {1: "%Mobile1Speed", 5: "%Mobile5Speed", 2: "%Mobile2Speed", 3: "%Mobile3Speed", 4: "%Mobile4Speed"}
+	_mobile_sync_guard = true
+	for k in map:
+		$"%MobilePredictionPanel".get_node(map[k]).set_pressed_no_signal(k == speed)
+	_mobile_sync_guard = false
+
+func _sync_mobile_prediction_controls():
+	var pairs = {
+		"%MobileGhostButton": "%GhostButton",
+		"%MobileAfterimageButton": "%AfterimageButton",
+		"%MobileFreezeOnMyTurn": "%FreezeOnMyTurn",
+		"%MobileFreezeSound": "%FreezeSound",
+	}
+	for mobile_name in pairs:
+		$"%MobilePredictionPanel".get_node(mobile_name).set_pressed_no_signal(get_node(pairs[mobile_name]).pressed)
+	_sync_mobile_speed(Global.ghost_speed)
+
+func _on_mobile_predictions_pressed():
+	var panel = $"%MobilePredictionPanel"
+	if not panel.visible and not _pred_default_captured:
+		_pred_panel_default_pos = panel.rect_position
+		_pred_default_captured = true
+	panel.visible = not panel.visible
+	if panel.visible:
+		_sync_mobile_prediction_controls()
+		panel.raise()
+
+func _on_mobile_prediction_close():
+	$"%MobilePredictionPanel".visible = false
+
+func _on_chat_button_pressed():
+	if !is_instance_valid(game):
+		return
+	var chat = $"%ChatWindow"
+	if chat.visible:
+		chat.hide()
+		chat.unfocus_line_edit()
+	else:
+		chat.show()
+		chat.raise()
+		chat.line_edit_focus()
+
+func _focus_chat():
+	if !is_instance_valid(game):
+		return
+	var chat = get_node_or_null("%ChatWindow")
+	if chat == null or chat.line_edit_focused():
+		return
+	chat.show()
+	chat.raise()
+	chat.line_edit_focus()
+	get_tree().set_input_as_handled()
+
+func _on_mobile_replay_button_pressed():
+	if not is_instance_valid(game):
+		return
+	var window = $"%ReplayControls"
+	var show = not window.visible
+	Global.show_playback_controls = show
+	$"%PlaybackControls".set_pressed_no_signal(show)
+	if not Network.multiplayer_active:
+		if show:
+			window.show()
+		else:
+			window.hide()
+
+func _adjust_nudge_window(is_mobile):
+	if not is_mobile:
+		var win = $"%MobileNudgeWindow"
+		win.visible = false
+		win.rect_position = _NUDGE_WINDOW_DEFAULT_POS
+		_set_nudge_target(null)
+		if _pred_default_captured:
+			$"%MobilePredictionPanel".rect_position = _pred_panel_default_pos
+
+func _on_arrows_button_pressed():
+	var win = $"%MobileNudgeWindow"
+	win.visible = not win.visible
+	if win.visible:
+		win.raise()
+		_update_nudge_window_target()
+
+func _on_nudge_close_pressed():
+	$"%MobileNudgeWindow".visible = false
+
+func _nudge_window_visible() -> bool:
+	return $"%MobileNudgeWindow".visible
+
+func _update_nudge_window_target():
+	var win = $"%MobileNudgeWindow"
+	var label = win.get_node("%MobileNudgeTarget")
+	var input = win.get_node("%MobileNudgeInput")
+	var xy_mult_row = win.get_node("%MobileNudgeMultiplierRow")
+	var slider_mult_row = win.get_node("%MobileNudgeSliderMultRow")
+	if is_instance_valid(_nudge_target):
+		label.text = _nudge_target.name
+		input.text = _nudge_value_text(_nudge_target)
+		if _nudge_target is XYPlot:
+			xy_mult_row.visible = true
+			slider_mult_row.visible = false
+		elif _is_horiz_slider(_nudge_target):
+			xy_mult_row.visible = false
+			slider_mult_row.visible = true
+		else:
+			xy_mult_row.visible = false
+			slider_mult_row.visible = false
+	else:
+		label.text = "No target"
+		input.text = ""
+		xy_mult_row.visible = false
+		slider_mult_row.visible = false
+
+func _nudge_value_text(t) -> String:
+	if t is XYPlot:
+		var r = float(t.panel_radius)
+		if r == 0.0:
+			r = 1.0
+		return "%.2f %.2f" % [t.value_float.x / r, t.value_float.y / r]
+	elif _is_horiz_slider(t):
+		return str(t.get_value())
+	return ""
+
+func _on_nudge_input_submitted(text: String):
+	var t = _nudge_target
+	if not is_instance_valid(t):
+		return
+	var nums = _parse_numbers(text)
+	if nums.size() == 0:
+		return
+	if t is XYPlot:
+		var x = nums[0]
+		var y = nums[1] if nums.size() > 1 else 0.0
+		var point = Vector2(x, y).limit_length(1.0) * float(t.panel_radius)
+		_set_xyplot_value(t, point, false)
+	elif _is_horiz_slider(t):
+		var slider = _slider_node(t)
+		var new_val = clamp(nums[0], slider.min_value, slider.max_value)
+		if !is_equal_approx(new_val, slider.value):
+			slider.value = new_val
+			if t.has_method("emit_signal") and t.has_signal("data_changed"):
+				t.emit_signal("data_changed")
+			t.buffer_value_changed = false
+			if "last_emitted_value" in t:
+				t.last_emitted_value = slider.value
+	var nudge_input = $"%MobileNudgeWindow".get_node("%MobileNudgeInput")
+	if nudge_input != null:
+		nudge_input.text = _nudge_value_text(t)
+
+func _on_nudge_multiplier_changed(text: String):
+	var nums = _parse_numbers(text)
+	if nums.size() > 0:
+		var v = nums[0]
+		if v > 0:
+			_nudge_xy_step = v
+		else:
+			_nudge_xy_step = 0.01
+	else:
+		pass
+
+func _on_nudge_multiplier_entered(text: String):
+	_on_nudge_multiplier_changed(text)
+
+func _on_nudge_slider_mult_changed(text: String):
+	var nums = _parse_numbers(text)
+	if nums.size() > 0:
+		var v = nums[0]
+		if v > 0:
+			_nudge_slider_step = v
+		else:
+			_nudge_slider_step = 1.0
+	else:
+		pass
+
+func _on_nudge_slider_mult_entered(text: String):
+	_on_nudge_slider_mult_changed(text)
+
+func _parse_numbers(text: String) -> Array:
+	var out = []
+	for part in text.replace(",", " ").replace("x", " ").split(" ", false):
+		if part.is_valid_float():
+			out.append(part.to_float())
+	return out
+
+func _on_nudge_apply_pressed():
+	var nudge_input = $"%MobileNudgeWindow".get_node("%MobileNudgeInput")
+	if nudge_input != null:
+		_on_nudge_input_submitted(nudge_input.text)
+
+func _set_nudge_target(t):
+	if is_instance_valid(_nudge_target_conn) and _nudge_target_conn.is_connected("data_changed", self, "_on_nudge_target_data_changed"):
+		_nudge_target_conn.disconnect("data_changed", self, "_on_nudge_target_data_changed")
+	_nudge_target = t
+	_nudge_target_conn = null
+	if is_instance_valid(t):
+		t.connect("data_changed", self, "_on_nudge_target_data_changed")
+		_nudge_target_conn = t
+	if _nudge_window_visible():
+		call_deferred("_update_nudge_window_target")
+
+func _on_nudge_target_data_changed():
+	if _nudge_window_visible():
+		var nudge_input = $"%MobileNudgeWindow".get_node("%MobileNudgeInput")
+		if nudge_input != null:
+			nudge_input.text = _nudge_value_text(_nudge_target)
+
+func _on_nudge_up_pressed():
+	_apply_nudge(Vector2(0, -1))
+
+func _on_nudge_down_pressed():
+	_apply_nudge(Vector2(0, 1))
+
+func _on_nudge_left_pressed():
+	_apply_nudge(Vector2(-1, 0))
+
+func _on_nudge_right_pressed():
+	_apply_nudge(Vector2(1, 0))
+
+func _set_xyplot_value(t, point: Vector2, sticky: bool):
+	var new_value = point
+	if sticky and t.snap and not Global.XY_SNAP_TOGGLE_ENABLED:
+		new_value = _xy_sticky_snap(t, t.value_float, point)
+	t.update_value(new_value, true)
+	t.emit_signal("data_changed")
+
+func _apply_nudge(dir: Vector2, target = null):
+	var t = target if target != null else _nudge_target
+	if not is_instance_valid(t):
+		return
+	if t is XYPlot:
+		var current = t.value_float
+		var step_mult = _nudge_xy_step
+		if not Global.mobile_ui:
+			step_mult = 0.01
+		var effective_step = dir * step_mult
+		var raw_new = (current + effective_step * t.panel_radius).limit_length(t.panel_radius)
+		_set_xyplot_value(t, raw_new, true)
+	elif _is_horiz_slider(t):
+		var step_mult = _nudge_slider_step
+		if not Global.mobile_ui:
+			step_mult = 1.0
+		var amount = step_mult * (dir.x - dir.y)
+		var slider = _slider_node(t)
+		var new_val = clamp(slider.value + amount, slider.min_value, slider.max_value)
+		if !is_equal_approx(new_val, slider.value):
+			slider.value = new_val
+			if t.has_method("emit_signal") and t.has_signal("data_changed"):
+				t.emit_signal("data_changed")
+			t.buffer_value_changed = false
+			if "last_emitted_value" in t:
+				t.last_emitted_value = slider.value
+	var nudge_input = $"%MobileNudgeWindow".get_node("%MobileNudgeInput")
+	if nudge_input != null:
+		nudge_input.text = _nudge_value_text(t)
+
+func _is_horiz_slider(node) -> bool:
+	return node != null and node.has_method("get_value") and (node.has_node("Direction") or node.has_node("HSlider"))
+
+func _slider_node(t):
+	return t.get_node("Direction") if t.has_node("Direction") else t.get_node("HSlider")
+
+func _input(event):
+	if not (event is InputEventMouseButton and event.button_index == BUTTON_LEFT):
+		return
+	if event.pressed:
+		if $"%MobilePredictionPanel".get_global_rect().has_point(event.position):
+			return
+		if $"%MobileNudgeWindow".get_global_rect().has_point(event.position):
+			return
+		var t = _find_nudgeable_at(event.position)
+		if t != null:
+			_set_nudge_target(t)
+
+func _find_nudgeable_at(pos: Vector2):
+	var best = null
+	var best_depth = -1
+	for root in [p1_action_buttons, p2_action_buttons]:
+		if not is_instance_valid(root):
+			continue
+		for t in _collect_nudgeables(root, []):
+			if not t.is_visible_in_tree():
+				continue
+			if not t.get_global_rect().has_point(pos):
+				continue
+			var d = _tree_depth(t)
+			if d > best_depth:
+				best_depth = d
+				best = t
+	return best
+
+func _collect_nudgeables(node, out):
+	for c in node.get_children():
+		if c is XYPlot or _is_horiz_slider(c):
+			out.append(c)
+		_collect_nudgeables(c, out)
+	return out
+
+func _tree_depth(node):
+	var d = 0
+	var n = node
+	while n.get_parent() != null:
+		d += 1
+		n = n.get_parent()
+	return d
+
+
 func should_open_mod_warning_window():
 	# Only show the warning when ModLoader._init force-disabled mods this
 	# session because of a MOD_DISABLE_VERSIONS transition (first launch on
 	# the version with an existing save). Used to inform the user that
 	# their `Enable Mods` setting was flipped off.
-	return Global.mods_disabled_by_version_transition
+	return Global.mods_disabled_by_version_transition or Global.mods_disabled_by_crash
+
+func _on_mod_issues_changed(issues):
+	mod_warning_window.set_issues(issues)
 
 func _on_global_option_toggled(toggled, param):
 	Global.save_option(toggled, param)
+	if param == "show_selection_art":
+		var css = Global.character_select_node
+		if is_instance_valid(css) and css.has_method("apply_selection_art_setting"):
+			css.apply_selection_art_setting()
+
+func _on_touch_readout_size_changed(value):
+	Global.touch_readout_size = value
 
 #func _on_light_mode_toggled(on):
 #	Global.set_light_mode(on)
@@ -320,7 +937,6 @@ func _on_global_option_toggled(toggled, param):
 
 func on_workshop_uploader_clicked():
 	hide_main_menu()
-	$"%WorkshopMenu".init()
 	$"%WorkshopMenu".show()
 
 	
@@ -441,12 +1057,12 @@ func _on_playback_controls_button_toggled(on):
 	Global.set_playback_controls(on)
 
 func _on_open_prediction_settings_pressed():
-	$"%PredictionSettingsOpenButton".hide()
-	$"%OptionsBar".show()
+	_bottom_adjustments_mode = true
+	_apply_bottom_bar_visibility(not Global.mobile_ui)
 
 func _on_close_prediction_settings_pressed():
-	$"%PredictionSettingsOpenButton".show()
-	$"%OptionsBar".hide()
+	_bottom_adjustments_mode = false
+	_apply_bottom_bar_visibility(not Global.mobile_ui)
 
 func toggle_help_screen():
 	$"%HelpScreen".visible = !$"%HelpScreen".visible
@@ -454,6 +1070,8 @@ func toggle_help_screen():
 func _on_join_lobby_success():
 	if is_instance_valid(Global.current_game):
 		return
+	$"%CustomizationScreen".hide()
+	close_mod_windows()
 	$"%HudLayer".hide()
 	$"%SteamLobbyList".hide()
 	$"%SteamLobby".show()
@@ -468,6 +1086,31 @@ func hide_main_menu(all=false):
 		$"%ButtonContainer".hide()
 		$"%Title".hide()
 		$"%RoadmapContainer".hide()
+		var mod_list = get_node_or_null("%ModListButtonContainer")
+		if mod_list != null:
+			mod_list.hide()
+
+func close_mod_windows():
+	for node_name in ["ModOptionsWindow", "Window", "ModLoaderCredits"]:
+		var node = get_node_or_null(node_name)
+		if node == null:
+			continue
+		if node.has_method("_close_clicked"):
+			node._close_clicked()
+		else:
+			node.hide()
+
+func show_main_menu():
+	var css = get_node_or_null("%CharacterSelect")
+	if css != null and css.visible:
+		return
+	$"%MainMenu".show()
+	$"%ButtonContainer".show()
+	$"%Title".show()
+	$"%RoadmapContainer".show()
+	var mod_list = get_node_or_null("%ModListButtonContainer")
+	if mod_list != null:
+		mod_list.show()
 
 func _on_view_replays_button_pressed():
 	load_replays()
@@ -483,13 +1126,16 @@ func _on_forfeit_button_pressed():
 	$"%PausePanel".hide()
 
 func _on_opponent_disconnected():
+	if SteamLobby.SPECTATING or Network.relay_spectating or ReplayManager.playback or !Network.multiplayer_active:
+		return
 	if is_instance_valid(game) and !game.game_finished:
-		game.get_player((game.my_id % 2) + 1).on_action_selected("Forfeit", null, null)
+		game.get_player(Network.opponent_player_id(Network.player_id)).on_action_selected("Forfeit", null, null)
 		Network.forfeit(true)
 		print("opponent disconnected")
 		forfeit_pressed = true
 		actionable = false
 	$"%PausePanel".hide()
+	call_deferred("_layout_disconnected_label")
 
 func _on_customize_pressed():
 	$"%MainMenu".hide()
@@ -501,21 +1147,41 @@ func load_replays():
 	$"%ReplayWindow".show()
 	for child in $"%ReplayContainer".get_children():
 		child.free()
-	var replay_map = ReplayManager.load_replays($"%ShowAutosavedReplays".pressed, $"%ShowBackupReplays".pressed)
+	var show_autosaved = $"%ShowAutosavedReplays".pressed
+	var show_backup = $"%ShowBackupReplays".pressed
+	# The autosave/backup toggles are exclusive: one on lists only that
+	# category (root "manual" replays drop out); both off lists the root.
+	var allowed := []
+	if show_autosaved:
+		allowed.append("autosave")
+	if show_backup:
+		allowed.append("backup")
+	if allowed.size() == 0:
+		allowed.append("manual")
+	var replay_map = ReplayManager.load_replays(show_autosaved, show_backup)
+	var filtered := {}
+	for key in replay_map:
+		if REPLAY_BUTTON_SCRIPT.detect_category(replay_map[key]["path"]) in allowed:
+			filtered[key] = replay_map[key]
+	replay_map = filtered
 	var buttons = []
 	for key in replay_map:
-		var button = preload("res://ui/ReplayWindow/ReplayButton.tscn").instance()
+		var button = REPLAY_BUTTON_SCENE.instance()
 		add_child(button)
 		button.setup(replay_map, key)
 		button.connect("pressed", self, "_on_replay_button_pressed", [button])
+		if is_instance_valid(button.toggle):
+			button.toggle.connect("toggled", self, "_on_replay_toggle_pressed", [button])
 		buttons.append(button)
 		remove_child(button)
-	buttons.sort_custom(self, "sort_replays")
 	for button in buttons:
 		$"%ReplayContainer".add_child(button)
-	# Apply the current search filter against names immediately — matchup data
-	# fills in asynchronously below, so we refilter after each batch to pick up
-	# matchup-based matches as they arrive.
+		UIManager.register_menu(self, [button, button.get_node("%Button")])
+	_apply_pending_replay_selection()
+	_sort_replay_buttons()
+	# Sync toggles to FM mode, then apply the search filter. Matchup data
+	# fills in async below, so we refilter after each batch too.
+	_set_replay_toggle_visibility(replay_fm_active)
 	_apply_replay_filter()
 	for i in range(len(buttons)):
 		if !is_instance_valid(self):
@@ -549,6 +1215,156 @@ func set_turn_time(time, minutes=false):
 
 func sort_replays(a, b):
 	return a.modified > b.modified
+
+func _setup_replay_file_manager() -> void:
+	if !is_instance_valid(replay_fm):
+		return
+	replay_fm.connect("get_data_requested", self, "_on_replay_fm_get_data_requested")
+	replay_fm.connect("apply_data_requested", self, "_on_replay_fm_apply_data_requested")
+	replay_fm.connect("get_listed_requested", self, "_on_replay_fm_get_listed_requested")
+	replay_fm.connect("folder_updated", self, "_on_replay_fm_folder_updated")
+	replay_fm.connect("file_deleted", self, "_on_replay_fm_file_deleted")
+	replay_fm.setup("replay", PoolStringArray([".replay", ".ymhpack"]), false)
+	# Its built-in Close is redundant - the replay window's own toggle opens/
+	# closes the FM window. Hide it to keep the two in sync.
+	replay_fm.get_node("%Close").hide()
+
+func _on_replay_fm_toggled(pressed: bool) -> void:
+	replay_fm_active = pressed
+	if has_node("%ReplayFMRow"):
+		$"%ReplayFMRow".visible = pressed
+	_set_replay_toggle_visibility(pressed)
+	if is_instance_valid(replay_fm):
+		if pressed:
+			replay_fm._on_open_pressed()
+		else:
+			replay_fm._on_close_pressed()
+
+func _set_replay_toggle_visibility(show: bool) -> void:
+	if !has_node("%ReplayContainer"):
+		return
+	for child in $"%ReplayContainer".get_children():
+		if is_instance_valid(child.toggle):
+			child.toggle.visible = show
+
+func _on_replay_sorter_pressed() -> void:
+	cur_replay_sort = FileManager.next_sort_mode(cur_replay_sort)
+	$"%Sorter".text = FileManager.sort_label(cur_replay_sort)
+	_sort_replay_buttons()
+
+func _on_replay_sort_invert_toggled(toggled: bool) -> void:
+	cur_replay_inverted = toggled
+	_sort_replay_buttons()
+
+
+# Toggle clicked (only in FM mode) - just save the selection.
+func _on_replay_toggle_pressed(_toggled: bool, _replay_button) -> void:
+	replay_fm.persist_selected_list()
+
+
+# "all on" / "all off" - sets every toggle, resorts (so the ACTIVE order
+# reads right) and saves.
+func _on_replay_all_toggled(on: bool) -> void:
+	if !has_node("%ReplayContainer"):
+		return
+	for child in $"%ReplayContainer".get_children():
+		if is_instance_valid(child.toggle):
+			child.toggle.set_pressed_no_signal(on)
+	_sort_replay_buttons()
+	replay_fm.persist_selected_list()
+
+
+# Sorts replays within each category (manual / autosave / backup), keeping
+# the category blocks together.
+func _sort_replay_buttons():
+	if !has_node("%ReplayContainer"):
+		return
+	var items := []
+	for child in $"%ReplayContainer".get_children():
+		items.append({
+			"name": child.path.get_file(),
+			"active": is_instance_valid(child.toggle) and child.toggle.pressed,
+			"path": child.path,
+			"modified": child.modified,
+			"group": child.category,
+			"parent": child,
+		})
+	items = FileManager.sort_items(items, cur_replay_sort, cur_replay_inverted)
+	var index = 0
+	for current_group in ["manual", "autosave", "backup"]:
+		for item in items:
+			if item.group == current_group:
+				$"%ReplayContainer".move_child(item.parent, index)
+				index += 1
+
+
+# Sets each replay toggle from the last saved/restored selection.
+func _apply_pending_replay_selection() -> void:
+	if !has_node("%ReplayContainer"):
+		return
+	for child in $"%ReplayContainer".get_children():
+		if is_instance_valid(child.toggle):
+			child.toggle.set_pressed_no_signal(child.path in _pending_replay_selection)
+
+
+# FM asked for the current on/off state to save.
+func _on_replay_fm_get_data_requested(use_default, result) -> void:
+	var selected := []
+	for child in $"%ReplayContainer".get_children():
+		if is_instance_valid(child.toggle) and child.toggle.pressed:
+			selected.append(child.path)
+	result["data"] = {"selected": selected}
+
+
+# FM asks us to apply a stored list to the toggles.
+func _on_replay_fm_apply_data_requested(data) -> void:
+	_pending_replay_selection = data.get("selected", [])
+	_apply_pending_replay_selection()
+
+
+# FM asks which files belong to a list it's about to Export/Delete.
+func _on_replay_fm_get_listed_requested(list_data, result) -> void:
+	result["paths"] = PoolStringArray(list_data.get("selected", []))
+
+# --- FileManagerInterface handlers for the replay category ------------------
+
+func _on_replay_fm_folder_updated(path: String) -> void:
+	# Single-file change (import / pack extract) - add or refresh just that
+	# row instead of rebuilding the whole list.
+	if !has_node("%ReplayContainer"):
+		return
+	for child in $"%ReplayContainer".get_children():
+		if child.get("path") == path:
+			child.show_data()
+			return
+	_add_replay_row_incremental(path)
+
+func _on_replay_fm_file_deleted(path: String) -> void:
+	# Single-file delete — drop just that row, no full rebuild.
+	if !has_node("%ReplayContainer"):
+		return
+	for child in $"%ReplayContainer".get_children():
+		if child.get("path") == path:
+			child.queue_free()
+			return
+
+# Builds one row for a newly-imported replay file, sorts/filters it in.
+func _add_replay_row_incremental(path: String) -> void:
+	$"%ReplayWindow".show()
+	var new_file := File.new()
+	var modified := new_file.get_modified_time(path)
+	var key = path.get_file().get_basename()
+	var button = REPLAY_BUTTON_SCENE.instance()
+	$"%ReplayContainer".add_child(button)
+	UIManager.register_menu(self, [button, button.get_node("%Button")])
+	button.setup({key: {"path": path, "modified": modified}}, key)
+	button.connect("pressed", self, "_on_replay_button_pressed", [button])
+	if is_instance_valid(button.toggle):
+		button.toggle.connect("toggled", self, "_on_replay_toggle_pressed", [button])
+	_set_replay_toggle_visibility(replay_fm_active)
+	button.show_data()
+	_apply_replay_filter()
+	_sort_replay_buttons()
 
 func _on_replay_search_changed(_text):
 	_apply_replay_filter()
@@ -613,6 +1429,11 @@ const VERSION_MODE_COLORS = {
 
 func _on_replay_button_pressed(replay_button):
 	if !is_instance_valid(replay_button):
+		return
+	# In file-manager mode the row buttons select a file for single-item
+	# export/delete from the FM window instead of launching a replay.
+	if replay_fm_active and is_instance_valid(replay_fm):
+		replay_fm.cur_item_path = replay_button.path
 		return
 	# Missing-character replays always confirm — game.gd::setup would fail
 	# to load the character anyway, so we stop the cliff dive before it
@@ -705,18 +1526,36 @@ func _load_replay_from_button(path):
 	$"%ReplayWindow".hide()
 	if replay_picker_for_challenge:
 		replay_picker_for_challenge = false
+		ReplayManager.trim_final_turn()
 		$"%ReplayChallengeTitle".hide()
-		$"%SteamLobby".show()
+		_show_replay_challenge_source()
 		emit_signal("replay_picked_for_challenge", match_data, path)
 		return
 	emit_signal("loaded_replay", match_data)
 
+func _show_replay_challenge_source():
+	if !Network.steam and Network.direct_connect and get_node_or_null("%DirectConnectLobby") != null:
+		$"%DirectConnectLobby".visible = true
+	elif !Network.steam and get_node_or_null("%Lobby") != null:
+		$"%Lobby".visible = true
+	else:
+		$"%SteamLobby".visible = true
+
+func _hide_replay_challenge_source():
+	if !Network.steam and Network.direct_connect and get_node_or_null("%DirectConnectLobby") != null:
+		$"%DirectConnectLobby".visible = false
+	elif !Network.steam and get_node_or_null("%Lobby") != null:
+		$"%Lobby".visible = false
+	else:
+		$"%SteamLobby".visible = false
+
 func _on_replay_cancel_pressed():
 	if replay_picker_for_challenge:
 		replay_picker_for_challenge = false
+		SteamLobby.cancel_replay_challenge_pick()
 		$"%ReplayWindow".hide()
 		$"%ReplayChallengeTitle".hide()
-		$"%SteamLobby".show()
+		_show_replay_challenge_source()
 		return
 	Global.reload()
 
@@ -727,7 +1566,7 @@ func open_replay_picker_for_challenge(opponent_name=""):
 	else:
 		$"%ReplayChallengeTitle".text = "Select a replay to resume with " + opponent_name
 	$"%ReplayChallengeTitle".show()
-	$"%SteamLobby".hide()
+	_hide_replay_challenge_source()
 	load_replays()
 
 #func _notification(what):
@@ -758,24 +1597,47 @@ func reset_ui():
 	$"%P2TurnTimerLabel".hide()
 	$"%GameUI".hide()
 	$"%ChatWindow".hide()
+	$"%ChatWindow".unfocus_line_edit()
 	$"%PostGameButtons".hide()
 	$"%OpponentDisconnectedLabel".hide()
+	_bottom_adjustments_mode = false
+	_bottom_collapsed = false
+	_apply_bottom_bar_visibility(false)
+	for buttons in [p1_action_buttons, p2_action_buttons]:
+		if is_instance_valid(buttons):
+			buttons.reset()
 	forfeit_pressed = false
 	actionable = false
 
 func _on_quit_button_pressed():
 	if will_forfeit():
 		_on_forfeit_button_pressed()
-	else:
-		if can_quit():
-			if !Network.steam:
+		if Network.steam:
+			return
+	if can_quit():
+		if !Network.steam:
+			var online = Network.multiplayer_active or Network.relay_spectating or Network.relay_room_code != "" or Network.lan_room_active or Global.return_to_multiplayer
+			if !Global.return_to_multiplayer:
+				Global.return_to_multiplayer_direct = online and Network.direct_connect
+			Global.return_to_multiplayer = online
+			var kept_room = false
+			if online:
+				kept_room = Network.leave_match_keep_room()
+			if !online or !kept_room:
 				Network.stop_multiplayer()
-				Global.reload()
-			else:
-				SteamLobby.exit_match_from_button()
+			Global.reload()
+		else:
+			SteamLobby.exit_match_from_button()
+
+
 
 func _on_quit_program_button_pressed():
+	if ModLoader.active:
+		var ModOptions = get_tree().get_current_scene().get_node("ModOptions")
+		ModOptions.menu._close_clicked() #should ensure settings save
 	get_tree().quit()
+
+
 
 func _on_sync_timer_request(id, time):
 	if !chess_timer:
@@ -868,6 +1730,7 @@ func id_to_action_buttons(player_id):
 	else:
 		return $"%P2ActionButtons"
 
+
 func init(game):
 	forfeit_pressed = false
 	if !ReplayManager.playback:
@@ -875,14 +1738,14 @@ func init(game):
 		$"%RematchButton".disabled = false
 	self.game = game
 	setup_action_buttons()
-	if Network.multiplayer_active or SteamLobby.SPECTATING:
+	if Network.multiplayer_active or SteamLobby.SPECTATING or Network.relay_spectating:
 		game.connect("playback_requested", self, "_on_game_playback_requested")
 		$"%ChatWindow".show()
-	game_started = false
+	game_started = keep_clock
 	timer_mode = game.match_data.get("timer_mode", "default")
 	# Show timer UI only when there's actually a timer running. "none" hides
 	# the labels entirely so the screen stays clean for untimed matches.
-	var show_timer = (Network.multiplayer_active or SteamLobby.SPECTATING) and timer_mode != "none"
+	var show_timer = (Network.multiplayer_active or SteamLobby.SPECTATING or Network.relay_spectating) and timer_mode != "none"
 	$"%P1TurnTimerLabel".visible = show_timer
 	$"%P2TurnTimerLabel".visible = show_timer
 	# Persistent-bank modes carry timer state across turns and need
@@ -906,7 +1769,7 @@ func _on_player_turn_ready(player_id):
 	if !is_instance_valid(game):
 		return
 	lock_in_tick = game.current_tick
-	if player_id != Network.player_id or SteamLobby.SPECTATING:
+	if player_id != Network.player_id or SteamLobby.SPECTATING or Network.relay_spectating:
 		$"%TurnReadySound".play()
 
 	turns_taken[player_id] = true
@@ -939,6 +1802,21 @@ func _on_game_playback_requested():
 		else:
 			$"%RematchButton".hide()
 		Network.rematch_menu = true
+		call_deferred("_layout_disconnected_label")
+
+func _layout_disconnected_label():
+	var label = get_node_or_null("%OpponentDisconnectedLabel")
+	if label == null or not label.visible:
+		return
+	var buttons = get_node_or_null("%PostGameButtons")
+	var viewport_height = get_viewport().size.y
+	var label_height = max(label.rect_size.y, 12.0)
+	var top = viewport_height - 176.0
+	if buttons != null and buttons.visible:
+		top = buttons.rect_position.y - label_height - 6.0
+	top = max(4.0, top)
+	label.margin_top = top - viewport_height
+	label.margin_bottom = top + label_height - viewport_height
 
 func on_game_started():
 	lobby.hide()
@@ -950,24 +1828,83 @@ func _on_singleplayer_pressed():
 	SteamLobby.leave_Lobby()
 	emit_signal("singleplayer_started")
 
+# Mobile devices show a one-time full-screen "online interactions are not
+# rated" page before the first multiplayer screen (Google Play requirement).
+# Returns true when the warning took over; the handler re-runs after Continue.
+func _show_online_warning(method):
+	if !Global.is_mobile_device or Global.seen_online_warning or online_warning_accepted:
+		return false
+	if online_warning_screen == null:
+		online_warning_screen = preload("res://ui/OnlineWarningScreen.tscn").instance()
+		add_child(online_warning_screen)
+		online_warning_screen.connect("accepted", self, "_on_online_warning_accepted")
+	online_warning_pending_method = method
+	hide_main_menu(true)
+	online_warning_screen.show()
+	online_warning_screen.raise()
+	return true
+
+func _on_online_warning_accepted():
+	online_warning_accepted = true
+	# The lobby screens expect MainMenu itself visible (they only hide its
+	# buttons/title), so restore it before running the real handler.
+	$"%MainMenu".show()
+	Global.seen_online_warning = true
+	Global.save_options()
+	call(online_warning_pending_method)
+	online_warning_accepted = false
+
 func _on_direct_connect_button_pressed():
-	direct_connect_lobby.show()
+	if _show_online_warning("_on_direct_connect_button_pressed"):
+		return
+	open_direct_lobbies()
+
+func _steam_multiplayer_available() -> bool:
+	return not (Global.is_mobile_device or Global.winws_detected)
+
+func open_steam_lobbies():
+	SteamLobby.leave_Lobby()
+	$"%Lobby".hide()
+	$"%DirectConnectLobby".hide()
+	$"%SteamLobbyList".show()
+	hide_main_menu()
+
+func open_relay_lobbies():
+	SteamLobby.leave_Lobby()
+	$"%SteamLobbyList".hide()
+	$"%DirectConnectLobby".hide()
+	$"%Lobby".show()
+	hide_main_menu()
+
+func open_direct_lobbies():
+	SteamLobby.leave_Lobby()
+	$"%SteamLobbyList".hide()
+	$"%Lobby".hide()
+	$"%DirectConnectLobby".show()
 	hide_main_menu()
 
 func _on_multiplayer_pressed():
-	SteamLobby.leave_Lobby()
-	lobby.show()
-	hide_main_menu()
-	
+	if _show_online_warning("_on_multiplayer_pressed"):
+		return
+	if _steam_multiplayer_available():
+		open_steam_lobbies()
+	else:
+		open_relay_lobbies()
+
 func _on_steam_multiplayer_pressed():
-	$"%SteamLobbyList".show()
-	hide_main_menu()
+	if _show_online_warning("_on_steam_multiplayer_pressed"):
+		return
+	$"%CustomizationScreen".hide()
+	close_mod_windows()
+	open_steam_lobbies()
 	
 
 func _on_turn_ready():
 	$"%P1TurnTimerBar".hide()
 	$"%P2TurnTimerBar".hide()
 	actionable = false
+	if Global.auto_clear_particles:
+		_on_ClearParticlesButton_pressed()
 #	p1_turn_timer.stop()
 #	p2_turn_timer.stop()
 	
@@ -1020,6 +1957,8 @@ func on_player_actionable():
 		return
 	while is_instance_valid(game) and !game.game_paused:
 		yield(get_tree(), "idle_frame")
+	if Global.auto_clear_particles:
+		_on_ClearParticlesButton_pressed()
 	Network.undo = false
 	Network.auto = false
 	actionable = true
@@ -1029,11 +1968,11 @@ func on_player_actionable():
 #		p1_turn_timer.wait_time = MIN_TURN_TIME
 #	if p2_turn_timer.wait_time == 0:
 #		 p2_turn_timer.wait_time = MIN_TURN_TIME
-	if Network.multiplayer_active or SteamLobby.SPECTATING:
+	if Network.multiplayer_active or SteamLobby.SPECTATING or Network.relay_spectating:
 #		Network.rpc_("my_turn_started")
 		var wait_start = OS.get_ticks_msec()
 		while !(Network.can_open_action_buttons):
-			if OS.get_ticks_msec() - wait_start > 3000 and !SteamLobby.SPECTATING:
+			if OS.get_ticks_msec() - wait_start > 3000 and !SteamLobby.SPECTATING and !Network.relay_spectating:
 				print("button-open watchdog: stuck waiting >3s, resending end_turn_simulation")
 				if is_instance_valid(game):
 					Network.rpc_("end_turn_simulation", [game.current_tick, Network.player_id])
@@ -1236,9 +2175,11 @@ func _unhandled_input(event):
 			get_tree().set_input_as_handled()
 			return
 	if event.is_action_pressed(Hotkeys.OPEN_CHAT):
-		if is_instance_valid(game):
-			$"%ChatWindow".show()
-			$"%ChatWindow".line_edit_focus()
+		_focus_chat()
+	if event.is_action_pressed(Hotkeys.TOGGLE_PREDICTIONS_MENU):
+		_on_mobile_predictions_pressed()
+	if event.is_action_pressed(Hotkeys.TOGGLE_NUDGE_MENU):
+		_on_arrows_button_pressed()
 	if event.is_action_pressed(Hotkeys.TOGGLE_HUD):
 		visible = !visible
 		$"../HudLayer/HudLayer".visible = ! $"../HudLayer/HudLayer".visible
@@ -1315,7 +2256,9 @@ func _unhandled_input(event):
 #				p2_action_buttons.space_pressed()
 	if event is InputEventMouseButton:
 		if event.pressed:
-			$"%ChatWindow".unfocus_line_edit()
+			var chat = get_node_or_null("%ChatWindow")
+			if chat != null and not chat.point_is_inside(event.position):
+				chat.unfocus_line_edit()
 
 func time_convert(time_in_sec):
 	var seconds = time_in_sec%60
@@ -1336,6 +2279,23 @@ func hide_rematch_menu():
 	if disconnected_label:
 		disconnected_label.hide()
 
+func _catch_up_turn_timers(delta):
+	var now = OS.get_ticks_usec()
+	if _timer_last_ticks_usec == 0:
+		_timer_last_ticks_usec = now
+		return
+	var real_delta = float(now - _timer_last_ticks_usec) / 1000000.0
+	_timer_last_ticks_usec = now
+	var extra = real_delta - delta
+	if extra < 0.001:
+		return
+	for timer in [p1_turn_timer, p2_turn_timer]:
+		if timer.paused or timer.is_stopped():
+			continue
+		var wait_time = timer.wait_time
+		timer.start(max(timer.time_left - extra, 0.0001))
+		timer.wait_time = wait_time
+
 func _process(delta):
 	# Freeze the turn clocks while a replay is catching up (replay challenge /
 	# backup resume). During playback the recorded inputs drive the match and the
@@ -1347,6 +2307,8 @@ func _process(delta):
 	if timer_mode != "none" and ReplayManager.playback and not ReplayManager.resimulating:
 		p1_turn_timer.paused = true
 		p2_turn_timer.paused = true
+
+	_catch_up_turn_timers(delta)
 
 	if chess_timer and is_instance_valid(game) and game.match_data:
 		var state = {
@@ -1458,14 +2420,25 @@ func _process(delta):
 	var ghost_game = get_parent().ghost_game
 	if is_instance_valid(game):
 		if game.game_paused:
+			var block_advantage = game.get_player(you_id).last_block_advantage
+			if is_instance_valid(ghost_game):
+				var ghost_player = ghost_game.get_player(you_id)
+				if ghost_player.has_block_advantage:
+					block_advantage = ghost_player.last_block_advantage
+			if block_advantage > 0:
+				block_advantage_label.set("custom_colors/font_color", Color("94e4ff"))
+				block_advantage_label.text = "block advantage: +" + str(block_advantage)
+			elif block_advantage < 0:
+				block_advantage_label.set("custom_colors/font_color", Color("ff7a81"))
+				block_advantage_label.text = "block advantage: " + str(block_advantage)
+			else:
+				block_advantage_label.text = ""
+
 			if is_instance_valid(ghost_game):
 				var you = ghost_game.get_player(you_id)
 				var opponent = ghost_game.get_player(opponent_id)
 				
 				var advantage = 0
-				var block_advantage = 0
-				
-				block_advantage = -you.blocked_hitbox_plus_frames + opponent.blocked_hitbox_plus_frames
 
 				if you.ghost_ready_tick != null and opponent.ghost_ready_tick != null:
 					advantage = opponent.ghost_ready_tick - you.ghost_ready_tick
@@ -1478,17 +2451,6 @@ func _process(delta):
 					advantage_label.text = "frame advantage: " + str(advantage)
 				if advantage == 0:
 					advantage_label.text = ""
-
-				if block_advantage > 0:
-					block_advantage_label.set("custom_colors/font_color", Color("94e4ff"))
-					block_advantage_label.text = "block advantage: +" + str(block_advantage)
-					
-				elif block_advantage < 0:
-					block_advantage_label.set("custom_colors/font_color", Color("ff7a81"))
-					block_advantage_label.text = "block advantage: " + str(block_advantage)
-				else:
-					block_advantage_label.text = ""
-					pass
 
 		else:
 			advantage_label.text = ""
@@ -1508,21 +2470,37 @@ func _process(delta):
 			neutral_label.text = ""
 	$"%P1SuperContainer".rect_min_size.y = 50 if !p1_action_buttons.visible else 0
 	$"%P2SuperContainer".rect_min_size.y = 50 if !p2_action_buttons.visible else 0
-	$"%TopInfo".visible = is_instance_valid(game) and !ReplayManager.playback and game.is_waiting_on_player() and !Network.multiplayer_active and !game.game_finished and !Network.rematch_menu
-	$"%TopInfoMP".visible = is_instance_valid(game) and !ReplayManager.playback and game.is_waiting_on_player() and Network.multiplayer_active and !game.game_finished and !Network.rematch_menu
-	$"%TopInfoReplay".visible = is_instance_valid(game) and ReplayManager.playback and !game.game_finished and !Network.rematch_menu
-	$"%HelpButton".visible = is_instance_valid(game) and game.game_paused
-	$"%ResetZoomButton".visible = is_instance_valid(game) and game.camera_zoom != 1.0 and game.game_paused
-	if is_instance_valid(game) and !Network.multiplayer_active:
-		$"%ReplayControls".show()
-	else:
-		$"%ReplayControls".hide()
+	var bottom_bar = $"%BottomBar"
+	var bar_height = max(BOTTOM_BAR_HEIGHT, bottom_bar.get_combined_minimum_size().y)
+	var bar_top = bottom_bar.margin_bottom - bar_height
+	if !is_equal_approx(bottom_bar.margin_top, bar_top):
+		bottom_bar.margin_top = bar_top
+
+	$"%TopInfo".visible = false
+	$"%TopInfoMP".visible = false
+	$"%TopInfoReplay".visible = false
+	var show_mobile = Global.mobile_ui
+	$"%MobileMatchButtons".visible = show_mobile and is_instance_valid(game)
+	_update_mobile_bar_toggle_position(show_mobile)
+	_apply_bottom_bar_visibility(not show_mobile and is_instance_valid(game))
+	
+	$"%HelpButton".visible = is_instance_valid(game) and game.game_paused and not show_mobile
+	$"%ResetZoomButton".visible = is_instance_valid(game) and game.camera_zoom != 1.0 and game.game_paused and not show_mobile
+	var replay_playing = show_mobile and is_instance_valid(game) and ReplayManager.playback and !game.game_paused
+	$"%MobileResetZoomButton".visible = show_mobile and is_instance_valid(game) and game.camera_zoom != 1.0 and !replay_playing
+	$"%MobileHelpButton".visible = !replay_playing
+	$"%MobilePredictionsButton".visible = !replay_playing
+	$"%ArrowsButton".visible = !replay_playing
+	$"%ChatButton".visible = !replay_playing
+	var replay_available = is_instance_valid(game) and !Network.multiplayer_active
+	$"%ReplayControls".visible = replay_available and Global.show_playback_controls
+	$"%MobileReplayButton".visible = show_mobile and replay_available
 #	if $"%TopInfoMP".visible and !actionable:
 #		on_player_actionable()
 	$"%SoftlockResetButton".visible = false
 	if Network.multiplayer_active and is_instance_valid(game):
 		var my_action_buttons = p1_action_buttons if Network.player_id == 1 else p2_action_buttons
-		$"%SoftlockResetButton".visible = (!my_action_buttons.visible or my_action_buttons.get_node("%SelectButton").disabled) and actionable_time > 5 and !(game.game_finished or ReplayManager.playback) and !SteamLobby.SPECTATING
+		$"%SoftlockResetButton".visible = (!my_action_buttons.visible or my_action_buttons.get_node("%SelectButton").disabled) and actionable_time > 5 and !(game.game_finished or ReplayManager.playback) and !SteamLobby.SPECTATING and !Network.relay_spectating
 		if !$"%SoftlockResetButton".visible:
 			$"%SoftlockResetButton".disabled = false
 
@@ -1542,40 +2520,58 @@ func start_timers():
 		p2_turn_timer.paused = false
 
 func _on_SoftlockResetButton_pressed():
+	if ReplayManager.resimulating:
+		return
 	Network.rpc_("send_chat_message", [Network.player_id, "-- wants to resync."])
 	Network.request_softlock_fix()
 	$"%SoftlockResetButton".disabled = true
 	pass # Replace with function body.
 
+func _on_resim_denied():
+	$"%SoftlockResetButton".disabled = false
+	$"%SoftlockResetButton".visible = false
 
+
+
+func _clear_particle_effect(particle):
+	if particle is CustomTrailParticle:
+		particle.restart()
+		if particle.get("active_burst_clones") != null:
+			for clone in particle.active_burst_clones:
+				if is_instance_valid(clone):
+					clone.queue_free()
+			particle.active_burst_clones.clear()
+		return
+	for child in particle.get_children():
+		if child is CustomTrailParticle:
+			particle.queue_free()
+			return
+	if particle.has_method("stop_emitting"):
+		particle.stop_emitting()
+	particle.hide()
 
 func _on_ClearParticlesButton_pressed():
 	if is_instance_valid(game):
+		var seen = {}
 		for particle in game.effects:
 			if !is_instance_valid(particle):
 				continue
-			# Custom hitsparks carry CustomTrailParticle children that
-			# self-process (auto_start_on_ready), so just hiding the parent
-			# leaves them simulating — free the whole effect to actually
-			# clear it. Plain effects (no self-driven trail) keep the old
-			# hide behavior.
-			var has_trail = false
-			for child in particle.get_children():
-				if child is CustomTrailParticle:
-					has_trail = true
-					break
-			if has_trail:
+			seen[particle.get_instance_id()] = true
+			if particle.get_parent() == game.fx_node:
 				particle.queue_free()
 			else:
-				particle.hide()
+				_clear_particle_effect(particle)
+		for child in game.fx_node.get_children():
+			if is_instance_valid(child) and !seen.has(child.get_instance_id()):
+				child.queue_free()
 		for player_id in [1, 2]:
-			for p in game.get_player(player_id).aura_particles:
+			var player = game.get_player(player_id)
+			if !is_instance_valid(player):
+				continue
+			for p in player.aura_particles:
 				if !is_instance_valid(p):
 					continue
 				p.restart()
-				# Sources also keep an array of in-flight one-shot burst
-				# clones — free them so clearing wipes existing dynamic-trigger
-				# bursts, not just the source emitter's in-flight particles.
 				if p.get("active_burst_clones") != null:
 					for clone in p.active_burst_clones:
 						if is_instance_valid(clone):
@@ -1696,33 +2692,31 @@ func _set_playback_speed(mod):
 # --- XY plot arrow-key nudging (not rebindable) -----------------------------
 
 func _handle_xy_nudge(event):
-	if not is_instance_valid(Hotkeys.hovered_xy_plot):
+	var target = null
+	if is_instance_valid(Hotkeys.hovered_horiz_slider):
+		target = Hotkeys.hovered_horiz_slider
+	elif is_instance_valid(Hotkeys.hovered_xy_plot):
+		target = Hotkeys.hovered_xy_plot
+	if target == null:
 		return
 	var nudge = null
 	# allow_echo=true lets OS key-repeat fire the nudge while the key is held
 	# (no internal timer — same pattern as LimbFinder's arrow-key nudging).
 	if event.is_action_pressed(Hotkeys.NUDGE_LEFT, true):
-		nudge = Vector2(-0.01, 0)
+		nudge = Vector2(-1, 0)
 	elif event.is_action_pressed(Hotkeys.NUDGE_RIGHT, true):
-		nudge = Vector2(0.01, 0)
+		nudge = Vector2(1, 0)
 	elif event.is_action_pressed(Hotkeys.NUDGE_UP, true):
-		nudge = Vector2(0, -0.01)
+		nudge = Vector2(0, -1)
 	elif event.is_action_pressed(Hotkeys.NUDGE_DOWN, true):
-		nudge = Vector2(0, 0.01)
+		nudge = Vector2(0, 1)
 	if nudge == null:
 		return
-	var plot = Hotkeys.hovered_xy_plot
-	var current = plot.value_float
-	var raw_new = (current + nudge * plot.panel_radius).limit_length(plot.panel_radius)
-	var new_value = raw_new
-	if plot.snap and not Global.XY_SNAP_TOGGLE_ENABLED:
-		# Sticky-snap zones: outside any zone, free movement; entering a zone
-		# snaps to its center; nudging while inside a zone pops the result to
-		# the zone boundary on the motion side so the next nudge starts from
-		# outside the zone and continues free instead of re-snapping back.
-		new_value = _xy_sticky_snap(plot, current, raw_new)
-	plot.update_value(new_value, true, true)
-	plot.emit_signal("data_changed")
+	# Desktop UI: don't use custom multiplier
+	if not Global.mobile_ui:
+		_nudge_xy_step = 0.01
+		_nudge_slider_step = 1.0
+	_apply_nudge(nudge, target)
 
 # Mirrors XYPlot's internal SNAP_AMOUNT (half-width of a snap zone, in radians
 # for angles and as a ratio of panel_radius for radius). _XY_ZONE_EXIT_EPSILON
@@ -1791,6 +2785,4 @@ func _xy_sticky_snap(plot, current: Vector2, raw_new: Vector2) -> Vector2:
 	return Vector2(cos(final_angle), sin(final_angle)) * final_radius
 
 
-func _on_WorkshopUploader_pressed():
-	on_workshop_uploader_clicked()
-	pass # Replace with function body.
+

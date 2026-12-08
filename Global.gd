@@ -1,10 +1,17 @@
 extends Node
 
 signal nag_window()
+signal mobile_ui_changed(mobile)
 
-var VERSION = "1.10.0-steam"
+signal option_changed(option, value)
+
+
+var VERSION = "1.11.0"
+var MINOR_VERSION = VERSION.substr(0, VERSION.find(".", 2)) # should be 1.11
 const RESOLUTION = Vector2(640, 360)
 
+var return_to_multiplayer := false
+var return_to_multiplayer_direct := false
 const STYLE_SAVE_FEATURE_ENABLED = true
 
 # Base versions where the first launch with an existing save force-disables
@@ -18,6 +25,8 @@ const MOD_DISABLE_VERSIONS = ["1.10.0"]
 # session — drives the mod warning window (UILayer.should_open_mod_warning
 # _window) and is read by MLMainHook to disable the toggle button.
 var mods_disabled_by_version_transition = false
+# Do the same as above after a crash.
+var mods_disabled_by_crash = false
 
 var audio_player
 var music_enabled = true
@@ -38,6 +47,8 @@ var vsync = true
 # comes back with it.
 const XY_SNAP_TOGGLE_ENABLED = false
 var xyplot_invert_snap = false
+var quick_cast_hslider = false
+var quick_cast_xyplot = true
 var show_hitboxes = false
 var show_extra_info = false
 var light_mode = false
@@ -58,13 +69,18 @@ var enable_custom_particles = true
 var enable_custom_hit_sparks = true	
 var enable_emotes = true
 var enable_timer_sound = true
+var auto_clear_particles = false
 var steam_demo_version = false
 var show_last_move_indicators = true
 var show_community_events = true
+var show_selection_art = true
 var speed_lines_enabled = true
 var replay_extra_freeze_frames = true
 var enable_replay_backups = true
 var seen_custom_character_nag = false
+# One-time "online interactions are not rated" popup shown on mobile UI
+# before the first multiplayer screen opens (Google Play requirement).
+var seen_online_warning = false
 var forfeit_buttons_enabled = false
 var show_health_count = false
 # Mirror the ghost's "Ready in Xf" / "Hit @ Xf" floating labels onto fixed
@@ -115,10 +131,20 @@ var winws_detected = false
 # while it's set, in addition to the layers F1 directly toggles.
 var ui_hidden = false
 
+var mobile_ui = OS.has_feature("mobile") setget set_mobile_ui
+var is_mobile_device = OS.has_feature("mobile")
+var force_alt_ui = false setget set_force_alt_ui
+var show_boot_ui = false setget set_show_boot_ui
+var show_border_art = true setget set_show_border_art
+var touch_readout_enabled = true setget set_touch_readout_enabled
+var touch_readout_size = 1.0 setget set_touch_readout_size
+
 var active_sfx_overrides = {}
 
 var mods_loaded = false
 var loading_character = ""
+var loading_progress = ""
+var MOD_FINGERPRINT = ""
 
 var mouse_world_position = Vector2()
 var rng = BetterRng.new()
@@ -138,13 +164,58 @@ var songs = {
 
 var character_select_node = null
 
+var character_select_owners := {}
+var reload_pending := false
+var reloading := false
+
 var characters_cache = {}
+var mod_import_cache := {}
 
 func get_cached_character(name):
 	return characters_cache[name]
 
+func refresh_characters_cache():
+	var invalid_characters = []
+	var index = 0
+	for char_name in name_paths:
+		var character = load(name_paths[char_name])
+		if !character:
+			invalid_characters.append(char_name)
+		else:
+			characters_cache[char_name] = character
+		index += 1
+		if index % 4 == 0:
+			loading_progress = "Loading characters %d / %d" % [index, name_paths.size()]
+			yield(get_tree(), "idle_frame")
+	loading_progress = ""
+	for char_name in invalid_characters:
+		name_paths.erase(char_name)
+
+func character_path(char_name: String) -> String:
+	if name_paths.has(char_name):
+		return name_paths[char_name]
+	var short_name = char_name.split("__")[1] if "__" in char_name else char_name
+	for key in name_paths:
+		var key_short = key.split("__")[1] if "__" in key else key
+		if key_short == short_name:
+			return name_paths[key]
+	return ""
+
+func character_display_name(char_name: String) -> String:
+	return char_name.split("__")[1] if "__" in char_name else char_name
+
+func has_character(char_name: String) -> bool:
+	if char_name == "":
+		return true
+	if character_path(char_name) != "":
+		return true
+	var css = character_select_node
+	if is_instance_valid(css) and css.has_method("char_index_for"):
+		return css.char_index_for(char_name) != null
+	return false
+
 func full_version():
-	return (!steam_demo_version) and SteamHustle.STARTED
+	return !steam_demo_version
 
 func world_to_screen(x, y) -> Vector2:
 	if !is_instance_valid(current_game):
@@ -178,15 +249,6 @@ func _enter_tree():
 	if _is_winws_active():
 		winws_active_message()
 		winws_detected = true
-	var invalid_characters = []
-	for char_name in name_paths:
-		var character = load(name_paths[char_name])
-		if !character:
-			invalid_characters.append(char_name)
-			continue
-		characters_cache[char_name] = character
-	for character in invalid_characters:
-		name_paths.erase(character)
 #	get_tree().set_auto_accept_quit(false)
 	steam_demo_version = "steam" in VERSION and "beta" in VERSION
 	audio_player = AudioStreamPlayer.new()
@@ -212,6 +274,42 @@ func _enter_tree():
 #	var test2 = bytes2var(test)
 
 
+func _input(event):
+	if event.is_action_pressed("swap_mobile_ui") and OS.is_debug_build():
+		set_mobile_ui(not mobile_ui)
+		# as opposed to `mobile_ui = !mobile_ui` so the signal triggers
+
+
+func set_mobile_ui(value :bool):
+	mobile_ui = value
+	emit_signal("mobile_ui_changed", value)
+
+
+func set_force_alt_ui(value :bool):
+	force_alt_ui = value
+	emit_signal("option_changed", "force_alt_ui", value)
+	set_mobile_ui(is_mobile_device != force_alt_ui)
+	# my genuine reaction when gdscript doesn't have an xor keyword
+
+
+func set_show_boot_ui(value :bool):
+	show_boot_ui = value
+	emit_signal("option_changed", "show_boot_ui", value)
+
+func set_show_border_art(value :bool):
+	show_border_art = value
+	emit_signal("option_changed", "show_border_art", value)
+
+func set_touch_readout_enabled(value :bool):
+	touch_readout_enabled = value
+	emit_signal("option_changed", "touch_readout_enabled", value)
+
+func set_touch_readout_size(value :float):
+	touch_readout_size = value
+	emit_signal("option_changed", "touch_readout_size", value)
+
+
+
 func get_ghost_speed_modifier():
 	if ghost_speed == 1:
 		return 0.25
@@ -232,6 +330,7 @@ func get_playback_speed_factor() -> float:
 	return 1.0
 
 func _ready():
+	connect("option_changed", self, "save_options_after_change")
 	yield(get_tree(), "idle_frame")
 	yield(get_tree(), "idle_frame")
 	yield(get_tree(), "idle_frame")
@@ -296,6 +395,10 @@ func set_cap_framerate(on):
 func set_vsync(on):
 	vsync = on
 	OS.vsync_enabled = on
+	save_options()
+
+func set_auto_clear_particles(on):
+	auto_clear_particles = on
 	save_options()
 
 func set_hitboxes(on):
@@ -375,9 +478,27 @@ func save_option(value, option):
 	set(option, value)
 	save_options()
 
+func is_point_over_window(pos: Vector2, control: Node = null) -> bool:
+	if not is_inside_tree():
+		return false
+	for window in get_tree().get_nodes_in_group("ui_window"):
+		if not is_instance_valid(window) or not window.is_visible_in_tree():
+			continue
+		if control != null and (window == control or window.is_a_parent_of(control)):
+			continue
+		if window.get_global_rect().has_point(pos):
+			return true
+	return false
+
+
 func set_light_mode(on):
 	light_mode = on
 	save_options()
+
+
+func save_options_after_change(_option, _value):
+	call_deferred("save_options")
+
 
 func save_options():
 	save_player_data({
@@ -391,13 +512,17 @@ func save_options():
 			"cap_framerate": cap_framerate,
 			"vsync": vsync,
 			"xyplot_invert_snap": xyplot_invert_snap,
+			"quick_cast_hslider": quick_cast_hslider,
+			"quick_cast_xyplot": quick_cast_xyplot,
 			"show_hitboxes": show_hitboxes,
 			"show_last_move_indicators": show_last_move_indicators,
 			"show_community_events": show_community_events,
+			"show_selection_art": show_selection_art,
 			"show_playback_controls": show_playback_controls,
 			"playback_hotkeys_require_window": playback_hotkeys_require_window,
 			"show_projectile_owners": show_projectile_owners,
 			"enable_timer_sound": enable_timer_sound,
+			"auto_clear_particles": auto_clear_particles,
 			"default_dojo": 0,
 			"show_extra_info": show_extra_info,
 #			"light_mode": light_mode,
@@ -406,10 +531,16 @@ func save_options():
 			"enable_custom_particles": enable_custom_particles,
 			"enable_custom_hit_sparks": enable_custom_hit_sparks,
 			"speed_lines_enabled": speed_lines_enabled,
+			"show_border_art": show_border_art,
+			"touch_readout_enabled": touch_readout_enabled,
+			"touch_readout_size": touch_readout_size,
+			"force_alt_ui": force_alt_ui,
+			"show_boot_ui": show_boot_ui,
 			"auto_fc": auto_fc,
 			"replay_extra_freeze_frames": replay_extra_freeze_frames,
 			"enable_replay_backups": enable_replay_backups,
 			"seen_custom_character_nag": seen_custom_character_nag,
+			"seen_online_warning": seen_online_warning,
 #			"forfeit_buttons_enabled": forfeit_buttons_enabled,
 			"master_value" : master_value,
 			"fx_value" : fx_value,
@@ -447,6 +578,8 @@ func get_default_player_data():
 			"cap_framerate": true,
 			"vsync": true,
 			"xyplot_invert_snap": false,
+			"quick_cast_hslider": false,
+			"quick_cast_xyplot": true,
 			"ghost_speed": 2,
 			"show_hitboxes": false,
 			"show_last_move_indicators": true,
@@ -454,17 +587,24 @@ func get_default_player_data():
 			"playback_hotkeys_require_window": true,
 			"default_dojo": 0,
 			"enable_timer_sound": true,
+			"auto_clear_particles": false,
 			"enable_emotes": true,
 			"enable_custom_colors": true,
 			"enable_custom_particles": true,
 			"enable_custom_hit_sparks": true,
 			"show_projectile_owners": true,
 			"speed_lines_enabled": true,
+			"show_border_art": true,
+			"touch_readout_enabled": true,
+			"touch_readout_size": 1.0,
+			"force_alt_ui": false,
+			"show_boot_ui": false,
 			"auto_fc": true,
 			"show_extra_info": false,
 			"replay_extra_freeze_frames": true,
 			"enable_replay_backups": true,
 			"seen_custom_character_nag": false,
+			"seen_online_warning": false,
 #			"forfeit_buttons_enabled": false,
 			"master_value" : 1.0,
 			"fx_value" : 1.0,
@@ -479,6 +619,7 @@ func get_default_player_data():
 			"name_color_customized": false,
 			"show_health_count": false,
 			"show_community_events": true,
+			"show_selection_art": true,
 			"show_next_turn_info_hud": false,
 			"show_next_turn_info_on_chars": true,
 		}
@@ -525,10 +666,75 @@ func save_player_data(data: Dictionary):
 	var dir = Directory.new()
 	dir.rename(tmp_path, "user://playerdata.json")
 
+func base_version(version):
+	var parts = str(version).split("-")
+	if parts.size() > 1:
+		var last = parts[parts.size() - 1]
+		if last.length() > 0 and last.length() <= 10 and last.is_valid_hex_number():
+			parts.remove(parts.size() - 1)
+	return PoolStringArray(parts).join("-")
+
 func reload():
-	if character_select_node:
-		character_select_node.get_parent().remove_child(character_select_node)
+	if reload_pending:
+		return
+	reload_pending = true
+	reloading = true
+	if is_instance_valid(character_select_node):
+		_snapshot_character_select_owners()
+		var parent = character_select_node.get_parent()
+		if parent:
+			parent.remove_child(character_select_node)
+	else:
+		character_select_node = null
 	get_tree().reload_current_scene()
+
+func _process(_delta):
+	if reload_pending:
+		reload_pending = false
+
+func _snapshot_character_select_owners() -> void:
+	character_select_owners.clear()
+	if not is_instance_valid(character_select_node):
+		return
+	var css: Node = character_select_node
+	var queue := [css]
+	while not queue.empty():
+		var node: Node = queue.pop_front()
+		if node.owner != css:
+			character_select_owners[node.get_instance_id()] = _owner_path_within(css, node.owner)
+		for child in node.get_children():
+			queue.append(child)
+
+func _owner_path_within(css: Node, owner_node):
+	if owner_node == null:
+		return null
+	if owner_node == css:
+		return NodePath(".")
+	var segments := []
+	var cursor: Node = owner_node
+	while cursor != null and cursor != css:
+		segments.push_front(cursor.name)
+		cursor = cursor.get_parent()
+	if cursor != css:
+		return null
+	return NodePath("/".join(segments))
+
+func _restore_character_select_owners(css: Node, scene_root_owner: Node) -> void:
+	if character_select_owners.empty():
+		return
+	var queue := [css]
+	while not queue.empty():
+		var node: Node = queue.pop_front()
+		if node.owner != css:
+			var owner_path = character_select_owners.get(node.get_instance_id(), null)
+			if owner_path == null:
+				node.owner = scene_root_owner
+			elif owner_path is NodePath:
+				var target: Node = css.get_node_or_null(owner_path)
+				if target != null:
+					node.owner = target
+		for child in node.get_children():
+			queue.append(child)
 
 # Strip the build-channel suffix off VERSION so "1.10.0-steam-unstable"
 # compares cleanly against MOD_DISABLE_VERSIONS entries like "1.10.0".

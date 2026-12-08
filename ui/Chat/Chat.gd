@@ -12,6 +12,7 @@ const TAB_TITLES = ["match", "lobby", "users"]
 export var force_mute_on_hide = false
 
 var showing = false
+var _focus_pending := false
 
 # True while a permission prompt is on screen waiting for a yes/no click.
 # Reset on match boundary so a stale prompt doesn't block next match's request.
@@ -47,7 +48,12 @@ func _ready():
 
 	$"%ShowButton".connect("pressed", self, "toggle")
 	$"%LineEdit".connect("message_ready", self, "on_message_ready")
+	$"%LineEdit".connect("text_entered", self, "_on_line_edit_text_entered")
 	Network.connect("chat_message_received", self, "on_chat_message_received")
+	Network.connect("relay_chat_received", self, "on_relay_chat_message_received")
+	Network.connect("room_chat_received", self, "on_relay_room_chat_message_received")
+	Network.connect("room_chat_history_received", self, "_on_relay_room_chat_history_received")
+	Network.connect("game_error", self, "_on_game_error")
 	Network.connect("style_save_request_received", self, "_on_style_save_request_received")
 	Network.connect("style_save_response_received", self, "_on_style_save_response_received")
 	Network.connect("match_ready", self, "_on_match_ready")
@@ -166,9 +172,25 @@ func _on_lobby_data_update(_success=null, _lobby_id=null, _member_id=null):
 	# affect the player-list colors, so refresh.
 	_rebuild_player_list()
 
+func _relay_match_active() -> bool:
+	if Network.steam:
+		return false
+	if Network.relay_spectating:
+		return true
+	return Network.multiplayer_active and is_instance_valid(Network.game)
+
+func _relay_connected() -> bool:
+	if Network.steam:
+		return false
+	return Network.relay_spectating or (Network.multiplayer_active and Network.multiplayer_client != null)
+
+func _in_match() -> bool:
+	if _relay_match_active():
+		return true
+	return SteamLobby.get_status() in ["fighting", "spectating"]
+
 func _update_tabs_visibility():
-	var status = SteamLobby.get_status()
-	var in_match = status == "fighting" or status == "spectating"
+	var in_match = _in_match()
 	# Tabs are only useful in a match — the lobby UI already shows every
 	# player elsewhere, so the players tab would be redundant there, and
 	# lobby chat is the only chat with content. Hide the strip entirely.
@@ -244,14 +266,13 @@ func _active_category() -> String:
 	# Idle/SP has no match context — everything routes to lobby. Otherwise
 	# go off current_tab regardless of whether the strip is currently shown,
 	# so TabButton can hide the strip without yanking the active container.
-	if SteamLobby.LOBBY_ID == 0:
+	if SteamLobby.LOBBY_ID == 0 and not _in_match():
 		return "lobby"
 	match $"%Tabs".current_tab:
 		TAB_MATCH:
 			# Match tab is disabled when not in a match; treat that as lobby
 			# so any self-echo falls through to a visible container.
-			var status = SteamLobby.get_status()
-			if status == "fighting" or status == "spectating":
+			if _in_match():
 				return "match"
 			return "lobby"
 		TAB_PLAYERS:
@@ -261,6 +282,31 @@ func _active_category() -> String:
 
 func _container_for(category):
 	return match_container if category == "match" else $"%MessageContainer"
+
+func _append_chat_line(container, node):
+	if container == null:
+		return
+	container.add_child(node)
+	while container.get_child_count() > MAX_LINES:
+		var oldest = null
+		for i in range(container.get_child_count()):
+			var child = container.get_child(i)
+			if child.name != _LOADING_NODE_NAME:
+				oldest = child
+				break
+		if oldest == null:
+			break
+		container.remove_child(oldest)
+		oldest.queue_free()
+
+func _relay_chat_line(sender_name: String, message: String, name_color: String = "") -> RichTextLabel:
+	var color = name_color if name_color != "" else _color_for_name(sender_name)
+	var text = ProfanityFilter.filter(("<[color=#%s]" % [color]) + sender_name + "[/color]> " + message)
+	var node = RichTextLabel.new()
+	node.bbcode_enabled = true
+	node.append_bbcode(text)
+	node.fit_content_height = true
+	return node
 
 # Only auto-scroll a chat scroll container to its bottom when the user is
 # already pinned there (within SCROLL_STICK_PX). State is cached as meta on
@@ -344,14 +390,37 @@ func _on_chat_history_synced():
 	_replay_chat_history()
 
 func line_edit_focus():
-	$"%LineEdit".grab_focus()
+	if !has_node("%LineEdit"):
+		return
+	_focus_pending = true
+	call_deferred("_grab_line_edit")
+
+
+func _grab_line_edit():
+	_focus_pending = false
+	if has_node("%LineEdit"):
+		$"%LineEdit".grab_focus()
+
+
+func line_edit_focused() -> bool:
+	if _focus_pending:
+		return true
+	if !has_node("%LineEdit"):
+		return false
+	return $"%LineEdit".has_focus()
+
+
+func point_is_inside(global_pos: Vector2) -> bool:
+	if not visible:
+		return false
+	return get_global_rect().has_point(global_pos)
 
 func is_muted():
 	return $"%MuteButton".pressed or (!is_visible_in_tree() and force_mute_on_hide)
 	
 
 func on_chat_message_received(player_id: int, message: String):
-	var color = "ff333d" if player_id == 2 else "1d8df5"
+	var color = _color_for_player_id(player_id)
 #	print("here")
 	var text = ProfanityFilter.filter(("<[color=#%s]" % [color]) + Network.pid_to_username(player_id) + "[/color]> " + message)
 	var node = RichTextLabel.new()
@@ -364,13 +433,11 @@ func on_chat_message_received(player_id: int, message: String):
 	# all originate during an active match. On Steam that means they belong in
 	# the match tab — defaulting to %MessageContainer dumped them in lobby chat.
 	# Off Steam there's no match tab, so this falls through to lobby as before.
-	var category = "match" if SteamLobby.get_status() in ["fighting", "spectating"] else "lobby"
+	var category = "match" if _in_match() else "lobby"
 	var container = _container_for(category)
 	var scroll = match_scroll if category == "match" else $"%ScrollContainer"
 	var stick = _at_bottom(scroll)
-	container.call_deferred("add_child", node)
-	if container.get_child_count() + 1 > MAX_LINES:
-		container.call_deferred("remove_child", container.get_child(0))
+	_append_chat_line(container, node)
 	if category != _active_category():
 		if category == "match":
 			unread_match = true
@@ -381,6 +448,47 @@ func on_chat_message_received(player_id: int, message: String):
 	yield(get_tree(), 'idle_frame')
 	if stick:
 		scroll.scroll_vertical = 10000000000000000
+
+func on_relay_chat_message_received(sender_name: String, message: String, silent: bool = false):
+	var category = "match" if _relay_match_active() else "lobby"
+	_render_relay_message(sender_name, message, category, silent)
+
+func on_relay_room_chat_message_received(sender_name: String, message: String):
+	_render_relay_message(sender_name, message, "lobby", false)
+
+func _render_relay_message(sender_name: String, message: String, category: String, silent: bool = false, name_color: String = ""):
+	var node = _relay_chat_line(sender_name, message, name_color)
+	var container = _container_for(category)
+	var scroll = match_scroll if category == "match" else $"%ScrollContainer"
+	var stick = _at_bottom(scroll)
+	_append_chat_line(container, node)
+	if silent:
+		return
+	if category == _active_category() and sender_name != Network.player_name:
+		play_chat_sound()
+	if category != _active_category():
+		if category == "match":
+			unread_match = true
+		else:
+			unread_lobby = true
+		_refresh_tab_titles()
+	yield(get_tree(), 'idle_frame')
+	yield(get_tree(), 'idle_frame')
+	if stick:
+		scroll.scroll_vertical = 10000000000000000
+
+func _on_relay_room_chat_history_received(_history):
+	_rebuild_lobby_container_from_history()
+	_scroll_lobby_to_bottom_deferred()
+
+func _on_game_error(what):
+	if !_in_match():
+		return
+	var node = RichTextLabel.new()
+	node.bbcode_enabled = true
+	node.append_bbcode("[color=#ff8866]:: " + ProfanityFilter.filter(str(what)) + "[/color]")
+	node.fit_content_height = true
+	_append_chat_line(_container_for(_active_category()), node)
 
 func god_message(message: String):
 	# Respect the chat-wide mute toggle for the join/leave + system notice
@@ -393,7 +501,7 @@ func god_message(message: String):
 	node.append_bbcode(text)
 	node.fit_content_height = true
 	var stick = _at_bottom(_active_scroll())
-	_container_for(_active_category()).call_deferred("add_child", node)
+	_append_chat_line(_container_for(_active_category()), node)
 	yield(get_tree(), 'idle_frame')
 	yield(get_tree(), 'idle_frame')
 	if stick:
@@ -402,6 +510,12 @@ func god_message(message: String):
 func play_chat_sound():
 	if !is_muted():
 		$"ChatSound".play()
+
+func _color_for_player_id(player_id: int) -> String:
+	return Network.player_name_color(player_id)
+
+func _color_for_name(sender_name: String) -> String:
+	return Network.name_color_for(sender_name)
 
 # Returns the chat color hex for a user: p2 red, p1 blue, spectators gray,
 # self-spectator slightly brighter. Players currently idle in the lobby get
@@ -454,9 +568,13 @@ func _apply_min_grabber_height(scrollbar, min_h: int):
 func _rebuild_player_list():
 	if players_container == null:
 		return
+	_update_tabs_visibility()
 	for child in players_container.get_children():
 		players_container.remove_child(child)
 		child.queue_free()
+	if !Network.steam:
+		_rebuild_relay_player_list()
+		return
 	if SteamLobby.LOBBY_ID == 0:
 		_known_match_spectators.clear()
 		_known_spectators_match_key = ""
@@ -515,10 +633,40 @@ func _rebuild_player_list():
 	# (event-driven) and the 0.5s timer (fallback for changes that don't fire).
 	_refresh_match_spectators()
 
+func _rebuild_relay_player_list():
+	if !_relay_connected():
+		return
+	var names = []
+	if _relay_match_active():
+		for pid in [1, 2]:
+			var username = str(Network.pid_to_username(pid))
+			if username != "" and not names.has(username):
+				names.append(username)
+		for spectator in Network.relay_room_info.get("spectators", []):
+			var spectator_name = str(spectator)
+			if not names.has(spectator_name):
+				names.append(spectator_name)
+	else:
+		for key in ["players", "spectators"]:
+			for username in Network.relay_room_info.get(key, []):
+				var relay_name = str(username)
+				if not names.has(relay_name):
+					names.append(relay_name)
+	for relay_name in names:
+		var btn = Button.new()
+		btn.text = relay_name
+		btn.flat = true
+		btn.clip_text = true
+		btn.align = Button.ALIGN_LEFT
+		btn.add_color_override("font_color", Color(Network.name_color_for(relay_name)))
+		players_container.add_child(btn)
+
 # Scan LOBBY_MEMBERS for users spectating the local user's current match,
 # diff against the last scan, post grey :: join/leave events to match chat
 # and mark the players tab unread.
 func _refresh_match_spectators():
+	if !Network.steam:
+		return
 	var my_match_key = SteamLobby.current_match_key()
 	if my_match_key == "":
 		_known_match_spectators.clear()
@@ -561,7 +709,7 @@ func _post_spectator_event(text, color_hex: String = "888888"):
 	node.bbcode_enabled = true
 	node.append_bbcode("[color=#" + color_hex + "]" + ProfanityFilter.filter(text) + "[/color]")
 	node.fit_content_height = true
-	match_container.call_deferred("add_child", node)
+	_append_chat_line(match_container, node)
 	# Spectator events live in the match scrollback, so the match tab is the
 	# one that gets the unread marker. Players tab is intentionally left
 	# unmarked (its title would be too wide for the strip with a *).
@@ -600,6 +748,8 @@ var _user_actions_popup: PopupMenu = null
 var _user_actions_target: int = 0
 
 func _show_user_actions_popup(steam_id: int, global_pos: Vector2):
+	if !Network.steam:
+		return
 	if steam_id == SteamHustle.STEAM_ID:
 		# No point poking at yourself — opens nothing.
 		return
@@ -715,6 +865,9 @@ func _rebuild_lobby_container_from_history():
 		if entry.steam_id != SteamHustle.STEAM_ID and SteamLobby.is_silenced(entry.steam_id):
 			continue
 		_render_steam_message(entry.steam_id, entry.message, "lobby", true)
+	if !Network.steam:
+		for entry in Network.relay_room_chat_history:
+			_render_relay_message(entry.get("name", ""), entry.get("message", ""), "lobby", true, entry.get("color", ""))
 	_apply_loading_indicator(c, SteamLobby.loading_lobby_chat_history)
 
 func _rebuild_match_container_from_history():
@@ -729,6 +882,9 @@ func _rebuild_match_container_from_history():
 			if entry.steam_id != SteamHustle.STEAM_ID and SteamLobby.is_silenced(entry.steam_id):
 				continue
 			_render_steam_message(entry.steam_id, entry.message, "match", true)
+	if !Network.steam:
+		for entry in Network.relay_match_chat_history:
+			_render_relay_message(entry.get("name", ""), entry.get("message", ""), "match", true, entry.get("color", ""))
 	_apply_loading_indicator(match_container, SteamLobby.loading_match_chat_history)
 
 # "loading messages..." pinned to the top of a container while we're waiting
@@ -780,8 +936,8 @@ func on_steam_chat_message_received(steam_id: int, message: String, scope: Strin
 		category = "lobby"
 	elif scope == "match":
 		# Only show in our match tab if it's actually our match (or if we're
-		# the sender — self-echoes always display somewhere).
-		if steam_id == SteamHustle.STEAM_ID or SteamLobby.can_get_messages_from_user(steam_id):
+		if steam_id == SteamHustle.STEAM_ID or SteamLobby.can_get_messages_from_user(steam_id) \
+				or (match_key != "" and match_key in [_last_known_match_key, _known_spectators_match_key]):
 			category = "match"
 		else:
 			category = ""
@@ -792,20 +948,38 @@ func on_steam_chat_message_received(steam_id: int, message: String, scope: Strin
 	_render_steam_message(steam_id, message, category, false)
 
 func unfocus_line_edit():
-	$"%LineEdit".release_focus()
+	if !has_node("%LineEdit"):
+		return
+	_focus_pending = false
+	call_deferred("_release_line_edit")
+
+
+func _release_line_edit():
+	if has_node("%LineEdit") and $"%LineEdit".has_focus():
+		$"%LineEdit".release_focus()
+
+func _on_line_edit_text_entered(_text):
+	$"%LineEdit".send_message()
+
+var _last_sent_message := ""
+var _last_sent_msec := 0
 
 func on_message_ready(message):
+	if message == _last_sent_message and OS.get_ticks_msec() - _last_sent_msec < 250:
+		return
+	_last_sent_message = message
+	_last_sent_msec = OS.get_ticks_msec()
 	$"%TooLongLabel".hide()
-	if Network.multiplayer_active or SteamLobby.SPECTATING:
+	if Network.multiplayer_active or SteamLobby.SPECTATING or Network.relay_spectating:
 		if len(message) < 1000:
-			$"%LineEdit".clear()
+			$"%LineEdit".clear_after_send()
 			send_message(message)
 		else:
 			$"%TooLongLabel".show()
 			$"%TooLongLabel".text = "message too long (" + str(len(message)) + "/1000)"
 	else:
 		send_message(message)
-		$"%LineEdit".clear()
+		$"%LineEdit".clear_after_send()
 
 func process_command(message: String):
 	if Network.multiplayer_active and !SteamLobby.SPECTATING:
@@ -840,11 +1014,18 @@ func send_message(message):
 
 	if "[img" in message and "ui/unknown2.png" in message:
 		SteamHustle.unlock_achievement("ACH_JUMPSCARE")
-	if !Network.multiplayer_active and !SteamLobby.SPECTATING:
+	if !Network.multiplayer_active and !SteamLobby.SPECTATING and !Network.relay_spectating:
 		on_chat_message_received(1, message)
 		return
 	if !Network.steam:
-		Network.rpc_("send_chat_message", [Network.player_id, message])
+		if Network.direct_connect:
+			Network.rpc_("send_chat_message", [Network.player_id, message])
+		elif _relay_match_active() or Network.relay_spectating:
+			Network.send_relay_chat(message)
+		elif Network.multiplayer_client != null and Network.relay_room_code != "":
+			Network.send_room_chat(message)
+		else:
+			on_relay_chat_message_received(Network.player_name, message)
 	else:
 		# Tag the outgoing scope from the tab we're typing in, so the receiver
 		# files by our authoritative choice instead of guessing from our (over-
@@ -859,6 +1040,9 @@ func send_message(message):
 			scope = "match"
 		elif cat == "lobby" and SteamLobby.get_status() in ["fighting", "spectating"]:
 			scope = "lobby"
+		if SteamLobby.LOBBY_ID == 0:
+			on_chat_message_received(1, message)
+			return
 		SteamLobby.send_chat_message(message, scope)
 
 func _on_style_save_request_received(target_player_id, requester_id, requester_name, style_name):
@@ -906,7 +1090,7 @@ func _show_style_save_prompt(target_player_id, requester_id, requester_name, sty
 	no_btn.connect("pressed", self, "_on_style_prompt_response", [button_row, target_player_id, requester_id, requester_name, false])
 	button_row.add_child(no_btn)
 	wrapper.add_child(button_row)
-	_container_for(_active_category()).call_deferred("add_child", wrapper)
+	_append_chat_line(_container_for(_active_category()), wrapper)
 	play_chat_sound()
 	yield(get_tree(), 'idle_frame')
 	yield(get_tree(), 'idle_frame')
