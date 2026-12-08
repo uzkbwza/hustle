@@ -37,6 +37,7 @@ var replay_side_p1_button: Button
 var replay_side_p2_button: Button
 var replay_side_restore_timers: CheckBox
 var replay_side_cancel: Button
+var name_flash_tween: SceneTreeTween
 var incoming_challenge_overlay: Control
 var incoming_challenge_label: Label
 var incoming_challenge_accept: Button
@@ -291,11 +292,20 @@ func refresh_match_list():
 	Network.request_match_list()
 	Network.request_player_count()
 
+func _flash_invalid_name():
+	error_label.text = "Invalid username!"
+	if name_flash_tween != null and name_flash_tween.is_valid():
+		name_flash_tween.kill()
+	name_flash_tween = create_tween()
+	for _i in 3:
+		name_flash_tween.tween_property(name_edit, "modulate", Color(1, 0, 0), 0.0)
+		name_flash_tween.tween_interval(0.12)
+		name_flash_tween.tween_property(name_edit, "modulate", Color(1, 1, 1), 0.0)
+		name_flash_tween.tween_interval(0.12)
+
 func _on_host_pressed():
 	if name_edit.text == "":
-		error_label.text = "Invalid username!"
-		$AnimationPlayer.stop()
-		$AnimationPlayer.play("invalid_username")
+		_flash_invalid_name()
 		return
 
 	start_button.show()
@@ -346,7 +356,7 @@ func _on_host_pressed():
 
 func _on_join_pressed():
 	if name_edit.text == "":
-		error_label.text = "Invalid username!"
+		_flash_invalid_name()
 		return
 	error_label.text = ""
 	host_button.disabled = true
@@ -1280,11 +1290,34 @@ func _filtered_match_list(list):
 		filtered.sort_custom(self, "_sort_match_by_player_count")
 	return filtered
 
+func _match_is_full(entry):
+	var max_players = int(entry.get("max_players", 2))
+	return max_players > 0 and int(entry.get("players", 1)) >= max_players
+
+# Name, then code: keeps equal rooms from swapping places between refreshes
+# (sort_custom isn't stable).
+func _match_name_before(a, b):
+	var name_a = str(a.get("name", "")).to_lower()
+	var name_b = str(b.get("name", "")).to_lower()
+	if name_a != name_b:
+		return name_a < name_b
+	return str(a.get("code", "")) < str(b.get("code", ""))
+
 func _sort_match_by_name(a, b):
-	return str(a.get("name", "")).to_lower() < str(b.get("name", "")).to_lower()
+	var full_a = _match_is_full(a)
+	if full_a != _match_is_full(b):
+		return !full_a
+	return _match_name_before(a, b)
 
 func _sort_match_by_player_count(a, b):
-	return int(a.get("players", 1)) > int(b.get("players", 1))
+	var full_a = _match_is_full(a)
+	if full_a != _match_is_full(b):
+		return !full_a
+	var players_a = int(a.get("players", 1))
+	var players_b = int(b.get("players", 1))
+	if players_a != players_b:
+		return players_a > players_b
+	return _match_name_before(a, b)
 
 func _on_filter_changed(_value=null):
 	if show_match_list:
@@ -1376,9 +1409,7 @@ func _on_row_join_pressed(match_code):
 func _on_spectate_pressed(match_code):
 	match_code = match_code.strip_edges().to_upper()
 	if name_edit.text == "":
-		error_label.text = "Invalid username!"
-		$AnimationPlayer.stop()
-		$AnimationPlayer.play("invalid_username")
+		_flash_invalid_name()
 		return
 	error_label.text = ""
 	Network.player_name = ProfanityFilter.filter(name_edit.text)
@@ -1391,9 +1422,7 @@ func _on_spectate_code_pressed():
 	if code == "":
 		return
 	if name_edit.text == "":
-		error_label.text = "Invalid username!"
-		$AnimationPlayer.stop()
-		$AnimationPlayer.play("invalid_username")
+		_flash_invalid_name()
 		return
 	_on_spectate_pressed(code)
 
