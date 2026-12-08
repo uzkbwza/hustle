@@ -2,6 +2,7 @@ extends Control
 
 var buttons = []
 var moving_sprite_start
+var _ui_built := false
 
 var character_color = Color.white
 var outline_color = Color.black
@@ -40,6 +41,31 @@ var custom_hitspark_flip_when_facing_left := false
 var loading_hitspark_particles := false
 
 var workshop_preview_image: Image = null
+
+# The instanced FileManagerInterface (same class as the mod loader's) manages
+# named on/off LISTS of styles for the character-select randomizer. Single
+# style save/load goes through %StyleListContainer below instead.
+onready var file_manager: FileManagerInterface = $"%FileManagerInterface"
+
+# One entry per discovered ".style" file on disk:
+# style_name -> { "path": String, "toggle": CheckButton,
+#                 "button": Button, "parent": Control }
+var styles: Dictionary = {}
+var cur_style_sort = FileManager.SortMode.DATE
+var cur_style_inverted := false
+
+# Name of whichever style entry is currently loaded into the editor, so the
+# %StyleListContainer button for it can be highlighted. "" when nothing
+# loaded from the list yet (e.g. a brand-new unsaved style).
+var current_style_name := ""
+
+# True while the file manager window is open (via %FileManagerButton).
+# The per-row on/off toggles are only shown then - they manage styles in
+# lists, which only makes sense with the manager visible.
+var style_manager_open := false
+
+# The FM window node, so the arg-less visibility_changed handler can read it.
+var fm_window: Control
 
 var hitspark_scene = null
 
@@ -165,23 +191,51 @@ func switch_aura_slot(slot):
 	create_all_auras()
 
 func init():
+	if !_ui_built:
+		_build_ui()
+		_ui_built = true
+	if buttons.empty():
+		return
+	buttons[0].pressed = true
+	moving_sprite_start = $"%MovingSprite".position
+	_on_character_button_pressed(buttons[0])
+	_on_reset_color_pressed()
+	update_warning()
+
+
+func _build_ui():
+	buttons.clear()
 	for name in Global.name_paths:
 		var button = preload("res://ui/CSS/CharacterButton.tscn").instance()
 		button.character_scene = load(Global.name_paths[name])
 		$"%CharacterButtonContainer".add_child(button)
+		UIManager.register_menu(self, [button])
 		buttons.append(button)
 		button.connect("pressed", self, "_on_character_button_pressed", [button])
 		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 #		var character = button.character_scene.instance()
 		button.text = name
-	buttons[0].pressed = true
-	moving_sprite_start = $"%MovingSprite".position
+	if has_node("%ManageStylesButton"):
+		$"%ManageStylesButton".connect("toggled", self, "_on_manage_styles_pressed")
+	if has_node("%Sorter"):
+		$"%Sorter".connect("pressed", self, "_on_style_sorter_pressed")
+		$"%Sorter".text = "Sort: Date"
+	if has_node("%SortInvert"):
+		$"%SortInvert".connect("toggled", self, "_on_style_sort_invert_toggled")
+	if has_node("%AllOnButton"):
+		$"%AllOnButton".connect("pressed", self, "_on_style_all_toggled", [true])
+	if has_node("%AllOffButton"):
+		$"%AllOffButton".connect("pressed", self, "_on_style_all_toggled", [false])
 	$"%Character".connect("color_changed", self, "_on_character_color_changed")
 	$"%Extra1".connect("color_changed", self, "_on_extra_color_1_changed")
 	$"%Extra2".connect("color_changed", self, "_on_extra_color_2_changed")
 	$"%Outline".connect("color_changed", self, "_on_outline_color_changed")
 	$"%ShowOutline".connect("toggled", self, "_on_show_outline_toggled")
 	$"%BackButton".connect("pressed", self, "_on_back_button_pressed")
+	if UIManager.is_connected("swiped_back", self, "_on_back_button_pressed"):
+		UIManager.disconnect("swiped_back", self, "_on_back_button_pressed")
+	UIManager.connect("swiped_back", self, "_on_back_button_pressed")
+	$"%OpenFolderButton".visible = not Global.is_mobile_device
 	for i in range(Custom.simple_colors.size()):
 		var simple_color_button = preload("res://ui/CustomizationScreen/SimpleColorButton.tscn").instance()
 		var color = Custom.simple_colors[i]
@@ -198,6 +252,7 @@ func init():
 		button.connect("pressed", self, "select_hitspark", [hitspark])
 		button.rect_min_size = Vector2(50, 20)
 		$"%HitsparkButtonContainer".add_child(button)
+		UIManager.register_menu(self, [button])
 	# Advanced hitspark tab: sprite picker. "(none)" first, then the named
 	# sprite frame sets pulled from Custom.HITSPARK_SPRITE_NAMES.
 	if has_node("%HitsparkSpriteOption"):
@@ -227,18 +282,18 @@ func init():
 		$"%HitsparkParticleSlotTabsContainer".add_child(hitspark_particle_slot_tabs)
 	if has_node("%HitsparkCopyPasteRow"):
 		copy_hitspark_particles_button = Button.new()
-		copy_hitspark_particles_button.text = "copy particles"
+		copy_hitspark_particles_button.text = "copy part."
 		copy_hitspark_particles_button.hint_tooltip = "Copy this slot's particle settings."
 		copy_hitspark_particles_button.connect("pressed", self, "_on_copy_hitspark_particles_pressed")
 		$"%HitsparkCopyPasteRow".add_child(copy_hitspark_particles_button)
 		paste_hitspark_particles_button = Button.new()
-		paste_hitspark_particles_button.text = "paste particles"
+		paste_hitspark_particles_button.text = "paste part."
 		paste_hitspark_particles_button.hint_tooltip = "Paste particles into this slot."
 		paste_hitspark_particles_button.disabled = true
 		paste_hitspark_particles_button.connect("pressed", self, "_on_paste_hitspark_particles_pressed")
 		$"%HitsparkCopyPasteRow".add_child(paste_hitspark_particles_button)
 		swap_hitspark_particles_button = Button.new()
-		swap_hitspark_particles_button.text = "swap particles"
+		swap_hitspark_particles_button.text = "swap part."
 		swap_hitspark_particles_button.hint_tooltip = "Swap the two hitspark particle slots."
 		swap_hitspark_particles_button.connect("pressed", self, "_on_swap_hitspark_particles_pressed")
 		$"%HitsparkCopyPasteRow".add_child(swap_hitspark_particles_button)
@@ -285,7 +340,10 @@ func init():
 	$"%AuraCopyPasteRow".add_child(swap_aura_button)
 	_refresh_swap_aura_menu()
 	$"%SaveButton".connect("pressed", self, "save_style")
-	$"%LoadStyleButton".connect("style_selected", self, "load_style")
+	if has_method("_load_styles"):
+		_load_styles()
+	if has_method("_setup_file_manager"):
+		_setup_file_manager()
 	$"%ExpandAllButton".connect("pressed", self, "_on_expand_all_pressed")
 	$"%CollapseAllButton".connect("pressed", self, "_on_collapse_all_pressed")
 	$"%FlatViewButton".connect("toggled", self, "_on_flat_view_toggled")
@@ -294,18 +352,65 @@ func init():
 	$"%ColorTabs".connect("tab_changed", self, "_on_color_tab_changed")
 	call_deferred("_on_color_tab_changed", $"%ColorTabs".current_tab)
 	$"%AllowSaveButton".connect("toggled", self, "_on_allow_save_toggled")
+	
+	
 	if !Global.STYLE_SAVE_FEATURE_ENABLED:
 		$"%AllowSaveButton".hide()
 	else:
 		$"%AllowSaveButton".set_pressed_no_signal(Global.allow_save_default)
-	if !SteamHustle.WORKSHOP_ENABLED:
+	if !SteamHustle.WORKSHOP_ENABLED or Global.is_mobile_device:
 		$"%WorkshopButton".disabled = true
-	_on_character_button_pressed(buttons[0])
-	_on_reset_color_pressed()
-	update_warning()
+		$"%WorkshopButton2".disabled = true
+	_register_ui_scaling()
+
+
+func _register_ui_scaling():
+	var scaled = [
+		$"%AllowSaveButton", $"%ClaimButton",
+		$"%ManageStylesButton", $"%FileManagerButton", $"%StyleName", $"%SaveButton",
+		$"%WorkshopButton", $"%OpenFolderButton",
+		$"%FMRow", $"%Sorter", $"%SortInvert", $"%AllOnButton", $"%AllOffButton",
+		$Panel/ScrollContainer2/VBoxContainer/ExpandCollapseRow, $"%ExpandAllButton", $"%CollapseAllButton", $"%FlatViewButton",
+		$"%ShowOutline", $"%ResetColorButton",
+		$"%HitsparkConfigCopyPasteRow", $"%HitsparkParticleSlotTabsContainer",
+		$"%HitsparkFlipWhenFacingLeft", $"%ShowHitsparkParticles", $"%HitsparkCopyPasteRow",
+		$"%HitsparkSpriteOption", $"%AuraTabsContainer", $"%ShowAura", $"%SyncAuraChanges",
+		$"%AuraCopyPasteRow", $"%BackButton",
+	]
+	var valid = []
+	for node in scaled:
+		if node != null:
+			valid.append(node)
+	UIManager.register_menu(self, valid)
+	for c in [copy_hitspark_particles_button, paste_hitspark_particles_button,
+			swap_hitspark_particles_button, copy_hitspark_button, paste_hitspark_button,
+			copy_aura_button, paste_aura_button, swap_aura_button]:
+		if c != null:
+			UIManager.register_menu(self, [c])
+
+
+func _on_manage_styles_pressed(_toggled):
+	if not has_node("%ListPanel") and not has_node("%Panel"):
+		return
+	if _toggled:
+		if has_node("%ListPanel"):
+			$"%ListPanel".show()
+		if has_node("%Panel"):
+			$"%Panel".hide()
+		if has_node("%FileManagerButton"):
+			$"%FileManagerButton".show()
+	else:
+		if has_node("%ListPanel"):
+			$"%ListPanel".hide()
+		if has_node("%Panel"):
+			$"%Panel".show()
+		if has_node("%FileManagerButton") and $"%FileManagerButton".pressed:
+			$"%FileManagerButton".pressed = false
+		if has_node("%FileManagerButton"):
+			$"%FileManagerButton".hide()
+
 
 func show():
-	$"%LoadStyleButton".update_styles()
 	update_warning()
 	.show()
 	_on_reset_color_pressed()
@@ -360,11 +465,17 @@ func save_style(clear_text = false):
 	if data.character_color == Color("0b0c0f"):
 		if !data.use_outline or data.outline_color == Color("0b0c0f"):
 			SteamHustle.unlock_achievement("ACH_SNEAKY")
-	$"%LoadStyleButton".update_styles()
-	if clear_text:
+	# Pick up a brand-new style file in the toggle list too (no-op if this
+	# save just overwrote an already-listed one).
+	if has_method("_load_styles"):
+		_load_styles()
+	if has_method("_set_current_style_selection"):
+		_set_current_style_selection(data.style_name)
+	if clear_text and has_node("%StyleName"):
 		$"%StyleName".clear()
-	_set_label_with_ellipsis($"%SavedLabel", "saved as " + data.style_name + ".style")
-	$"%SavedLabel".show()
+	if has_node("%SavedLabel"):
+		_set_label_with_ellipsis($"%SavedLabel", "saved as " + data.style_name + ".style")
+		$"%SavedLabel".show()
 
 func update_warning():
 #	if !Global.full_version():
@@ -516,6 +627,270 @@ func load_style(style):
 					child.pressed = true
 					select_hitspark(hs)
 	$"%WorkshopButton".disabled = false
+
+# ---------------------------------------------------------------------------
+# Style toggle list - like the mod list: each ".style" file gets a toggle,
+# and whatever's ON is the pool the character-select randomizer draws from.
+# Clicking a style's name button also loads it into the editor.
+# ---------------------------------------------------------------------------
+
+func _setup_file_manager() -> void:
+	file_manager.connect("get_data_requested", self, "_on_fm_get_data_requested")
+	file_manager.connect("apply_data_requested", self, "_on_fm_apply_data_requested")
+	file_manager.connect("get_listed_requested", self, "_on_fm_get_listed_requested")
+	file_manager.connect("folder_updated", self, "_on_fm_folder_updated")
+	file_manager.connect("file_deleted", self, "_on_fm_file_deleted")
+	
+	# use_game_folder = false: styles live in user://custom, the same
+	# folder _on_OpenFolderButton_pressed() already opens - not next to
+	# the executable like mods.
+	file_manager.setup("custom", PoolStringArray([".style", ".ymhpack"]), false)
+	file_manager.get_node("%Close").hide()
+	
+	$"%FileManagerButton".connect("toggled", self, "_open_file_manager")
+	
+	# Keep the FMRow and %FileManagerButton in sync with the FM window for
+	# every open/close path, not just the toggle.
+	fm_window = file_manager.get_node("%Window")
+	fm_window.connect("visibility_changed", self, "_on_fm_window_visibility_changed")
+
+
+func _open_file_manager(_toggled) -> void:
+	style_manager_open = _toggled
+	if _toggled:
+		file_manager._on_open_pressed()
+	else:
+		file_manager._on_close_pressed()
+	_update_style_toggle_visibility()
+
+
+# visibility_changed fires with no args in Godot 3.x, read state here.
+func _on_fm_window_visibility_changed() -> void:
+	var visible = fm_window.visible
+	$"%FileManagerButton".set_pressed_no_signal(visible)
+	$"%FMRow".visible = visible
+	style_manager_open = visible
+	_update_style_toggle_visibility()
+
+
+# The on/off toggle (which manages the style in a list) only shows while the
+# file manager is open; closed, each row is just its select button.
+func _update_style_toggle_visibility() -> void:
+	for entry in styles.values():
+		entry.toggle.visible = style_manager_open
+
+
+# Adds a toggle entry for each ".style" file in user://custom that isn't
+# known yet. Safe to call repeatedly.
+func _load_styles() -> void:
+	var dir = Directory.new()
+	if dir.open("user://custom") != OK:
+		return
+	if dir.list_dir_begin(true, true) != OK:
+		return
+	while true:
+		var file_name = dir.get_next()
+		if file_name == "":
+			break
+		if dir.current_is_dir():
+			continue
+		if file_name.get_extension() != "style":
+			continue
+		add_style_entry("user://custom".plus_file(file_name))
+	dir.list_dir_end()
+	_sort_style_buttons()
+
+
+# Cycles the sort mode and reorders the style list.
+func _on_style_sorter_pressed() -> void:
+	cur_style_sort = FileManager.next_sort_mode(cur_style_sort)
+	$"%Sorter".text = FileManager.sort_label(cur_style_sort)
+	_sort_style_buttons()
+
+
+func _on_style_sort_invert_toggled(toggled: bool) -> void:
+	cur_style_inverted = toggled
+	_sort_style_buttons()
+
+
+# Builds the name button + on/off toggle for one style file (a style is
+# just a name and a path - no zip/info-tab machinery).
+func add_style_entry(path: String) -> void:
+	var style_name = path.get_file().get_basename()
+	if styles.has(style_name):
+		return
+
+	var _container = HBoxContainer.new()
+	_container.set_h_size_flags(3)
+	_container.set_v_size_flags(1)
+	_container.name = style_name
+
+	var btn = generateButton(style_name)
+	var toggle = generateButton("", false, 1)
+	toggle.visible = style_manager_open
+
+	_container.add_child(btn, true)
+	_container.add_child(toggle, true)
+	$"%StyleListContainer".add_child(_container)
+	UIManager.register_menu(self, [_container, btn, toggle])
+
+	styles[style_name] = {
+		"path": path,
+		"toggle": toggle,
+		"button": btn,
+		"parent": _container,
+	}
+
+	btn.connect("pressed", self, "_on_style_button_pressed", [path])
+	toggle.connect("toggled", self, "_on_style_toggle_pressed", [style_name])
+	_set_style_toggle_state(true, style_name)
+
+
+func generateButton(text_gen, _is_button = true, _h_size_flag: int = 3, _v_size_flag: int = 1):
+	var _button = Button.new() if _is_button else CheckButton.new()
+	_button.text = text_gen
+	_button.flat = true
+	_button.set("mouse_default_cursor_shape", 2) #CURSOR_POINTING_HAND
+	_button.set("custom_colors/font_color_hover", Color(100.0, 0.2, 0.23, 1.0))
+	_button.set_h_size_flags(_h_size_flag)
+	_button.set_v_size_flags(_v_size_flag)
+	_button.add_color_override("font_color", Color("ffffff"))
+	return _button
+
+# Clicking a style's name loads it into the editor.
+func _on_style_button_pressed(path: String) -> void:
+	var data = _read_style_file(path)
+	if data.empty():
+		return
+	load_style(data)
+	_set_current_style_selection(path.get_file().get_basename())
+
+
+# Highlights the list entry for whichever style is loaded in the editor.
+# Visual only - doesn't touch the on/off toggle state.
+func _set_current_style_selection(style_name: String) -> void:
+	if styles.has(current_style_name):
+		styles[current_style_name].button.add_color_override("font_color", Color("ffffff"))
+	current_style_name = style_name
+	if styles.has(current_style_name):
+		styles[current_style_name].button.add_color_override("font_color", Color("55ff55"))
+
+
+# User clicked a style's toggle - update state and save to the current list.
+func _on_style_toggle_pressed(toggled: bool, style_name: String) -> void:
+	_set_style_toggle_state(toggled, style_name)
+	file_manager.persist_selected_list()
+
+
+# Pure UI/state sync - doesn't save (also called from add_style_entry and
+# apply_new_style_list).
+func _set_style_toggle_state(toggled: bool, style_name: String) -> void:
+	if styles.has(style_name):
+		styles[style_name].active = toggled
+		styles[style_name].toggle.set_pressed_no_signal(toggled)
+
+
+# "all on" / "all off" - flips every style toggle, saves like above.
+func _on_style_all_toggled(on: bool) -> void:
+	for style_name in styles:
+		_set_style_toggle_state(on, style_name)
+	_sort_style_buttons()
+	file_manager.persist_selected_list()
+
+
+func _sort_style_buttons():
+	var items := []
+	for style_entry in styles.values():
+		items.append({
+			"name": style_entry.button.text,
+			"active": style_entry.active,
+			"path": style_entry.path,
+			"parent": style_entry.parent,
+		})
+	items = FileManager.sort_items(items, cur_style_sort, cur_style_inverted)
+	for i in range(items.size()):
+		$"%StyleListContainer".move_child(items[i].parent, i)
+
+
+# Save the current on/off style state into the file manager.
+func get_current_style_list() -> Dictionary:
+	var result := {}
+	var active := []
+	var inactive := []
+	for style_name in styles:
+		if styles[style_name].active:
+			active.append(style_name)
+		else:
+			inactive.append(style_name)
+	result["active"] = active
+	result["inactive"] = inactive
+	return result
+
+
+# Apply the given list of style names to the on/off styles dict / toggles.
+func apply_new_style_list(data: Dictionary) -> void:
+	var active: Array = data.get("active", [])
+	var inactive: Array = data.get("inactive", [])
+	for style_name in styles:
+		var on = (style_name in active) or (not style_name in inactive)
+		_set_style_toggle_state(on, style_name)
+	_sort_style_buttons()
+
+
+# Turn a saved list into a pool of exact file paths (for Export/Delete).
+func get_listed_styles(list_data: Dictionary) -> PoolStringArray:
+	var active: Array = list_data.get("active", [])
+	var result := PoolStringArray()
+	for style_name in active:
+		if styles.has(style_name):
+			result.append(styles[style_name].path)
+	return result
+
+
+# FM asked for the current on/off state to save.
+func _on_fm_get_data_requested(use_default, result) -> void:
+	result["data"] = get_current_style_list()
+
+
+# FM asks us to apply a stored list to the toggles.
+func _on_fm_apply_data_requested(data) -> void:
+	apply_new_style_list(data)
+
+
+# FM asks which files belong to a list it's about to Export/Delete.
+func _on_fm_get_listed_requested(list_data, result) -> void:
+	result["paths"] = get_listed_styles(list_data)
+
+
+# Reads a ".style" file from disk. Saved with store_var (not JSON), and
+# allow_objects stays false - never load arbitrary Objects from a file.
+func _read_style_file(path: String) -> Dictionary:
+	var f = File.new()
+	if f.open(path, File.READ) != OK:
+		return {}
+	var data = f.get_var()
+	f.close()
+	if data is Dictionary:
+		return data
+	return {}
+
+
+func _on_fm_folder_updated(path: String) -> void:
+	add_style_entry(path)
+	_sort_style_buttons()
+
+
+# A style file was deleted through the FM - drop its row right away.
+func _on_fm_file_deleted(path: String) -> void:
+	var style_name = path.get_file().get_basename()
+	if !styles.has(style_name):
+		return
+	var entry = styles[style_name]
+	if is_instance_valid(entry.parent):
+		entry.parent.queue_free()
+	styles.erase(style_name)
+	if current_style_name == style_name:
+		current_style_name = ""
 
 func select_hitspark(hitspark_name):
 	if selected_hitspark != hitspark_name:
@@ -913,6 +1288,7 @@ func _preview_aura_rotation_from_entry(entry) -> float:
 	return dir.angle()
 
 func _on_back_button_pressed():
+	if not visible: return
 	Global.reload()
 
 func _on_expand_all_pressed():
@@ -1007,19 +1383,34 @@ func _on_allow_save_toggled(pressed):
 	_mark_style_modified()
 
 func _on_character_button_pressed(button):
-	for button in buttons:
-		button.set_pressed_no_signal(false)
+	for other in buttons:
+		other.set_pressed_no_signal(false)
 	button.set_pressed_no_signal(true)
-	var character: Fighter = button.character_scene.instance()
+	if !is_instance_valid(button.character_scene):
+		return
+	var character = button.character_scene.instance()
+	if character == null:
+		return
 	add_child(character)
-	$"%StaticSprite".material = character.sprite.material
-	$"%MovingSprite".material = character.sprite.material
-	var character_texture = character.sprite.frames.get_frame("Wait", 0)
-	var character_texture2 = character.character_portrait2
-	$"%StaticSprite".get_material().set_shader_param("use_extra_color_1", character.use_extra_color_1)
-	$"%StaticSprite".get_material().set_shader_param("use_extra_color_2", character.use_extra_color_2)
-	$"%StaticSprite".get_material().set_shader_param("extra_replace_color_1", character.extra_color_1)
-	$"%StaticSprite".get_material().set_shader_param("extra_replace_color_2", character.extra_color_2)
+	var sprite = character.get("sprite")
+	if !is_instance_valid(sprite) or sprite.frames == null:
+		character.free()
+		return
+	var animation = "Wait"
+	if !sprite.frames.has_animation(animation):
+		var animations = sprite.frames.get_animation_names()
+		if animations.empty():
+			character.free()
+			return
+		animation = animations[0]
+	var character_texture = sprite.frames.get_frame(animation, 0)
+	var character_texture2 = character.get("character_portrait2")
+	$"%StaticSprite".material = sprite.material
+	$"%MovingSprite".material = sprite.material
+	$"%StaticSprite".get_material().set_shader_param("use_extra_color_1", character.get("use_extra_color_1"))
+	$"%StaticSprite".get_material().set_shader_param("use_extra_color_2", character.get("use_extra_color_2"))
+	$"%StaticSprite".get_material().set_shader_param("extra_replace_color_1", character.get("extra_color_1"))
+	$"%StaticSprite".get_material().set_shader_param("extra_replace_color_2", character.get("extra_color_2"))
 	$"%StaticSprite".texture = character_texture
 	$"%MovingSprite".texture = character_texture2 if character_texture2 != null else character_texture
 	current_character_limb_data = character.get_limb_data() if character.has_method("get_limb_data") else {}

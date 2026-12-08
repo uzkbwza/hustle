@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=2]
+[gd_scene load_steps=11 format=2]
 
 [ext_resource path="res://ui/CustomizationScreen/CustomizationScreen.gd" type="Script" id=1]
 [ext_resource path="res://ui/ColorPicker/CustomColorPicker.tscn" type="PackedScene" id=2]
@@ -8,6 +8,7 @@
 [ext_resource path="res://ui/CustomizationScreen/TrailSettings.tscn" type="PackedScene" id=6]
 [ext_resource path="res://ui/CustomizationScreen/LoadStyleButton.tscn" type="PackedScene" id=7]
 [ext_resource path="res://ui/CustomizationScreen/CollapsibleSection.gd" type="Script" id=8]
+[ext_resource path="res://filemanager/FileManagerInterface.tscn" type="PackedScene" id=9]
 
 [sub_resource type="StyleBoxFlat" id=1]
 bg_color = Color( 0.0392157, 0.0392157, 0.0392157, 1 )
@@ -31,19 +32,62 @@ __meta__ = {
 "_edit_lock_": true
 }
 
+[node name="HBoxContainer2" type="VBoxContainer" parent="."]
+margin_left = 550.0
+margin_top = 25.0
+margin_right = 632.0
+margin_bottom = 65.0
+mouse_filter = 2
+
+[node name="AllowSaveButton" type="CheckButton" parent="HBoxContainer2"]
+unique_name_in_owner = true
+margin_right = 76.0
+margin_bottom = 12.0
+hint_tooltip = "If disabled, anyone who wants to save your style from a match will need express permission."
+size_flags_horizontal = 0
+pressed = true
+text = "auto share"
+align = 2
+
+[node name="ClaimButton" type="Button" parent="HBoxContainer2"]
+unique_name_in_owner = true
+visible = false
+margin_top = 13.0
+margin_right = 82.0
+margin_bottom = 25.0
+size_flags_horizontal = 0
+text = "claim authorship"
+
 [node name="HBoxContainer" type="HBoxContainer" parent="."]
 margin_left = 7.0
 margin_top = 8.0
 margin_right = 632.0
 margin_bottom = 21.0
 
+[node name="ManageStylesButton" type="Button" parent="HBoxContainer"]
+unique_name_in_owner = true
+margin_right = 73.0
+margin_bottom = 13.0
+toggle_mode = true
+text = "Manage Styles"
+
+[node name="FileManagerButton" type="CheckButton" parent="HBoxContainer"]
+unique_name_in_owner = true
+visible = false
+margin_left = 74.0
+margin_right = 158.0
+margin_bottom = 13.0
+rect_min_size = Vector2( 84, 0 )
+text = "file manager"
+
 [node name="LoadStyleButton" parent="HBoxContainer" instance=ExtResource( 7 )]
+visible = false
 text = "load"
 
 [node name="StyleName" type="LineEdit" parent="HBoxContainer"]
 unique_name_in_owner = true
-margin_left = 92.0
-margin_right = 192.0
+margin_left = 74.0
+margin_right = 174.0
 margin_bottom = 13.0
 rect_min_size = Vector2( 100, 0 )
 max_length = 64
@@ -51,14 +95,14 @@ placeholder_text = "style name"
 
 [node name="SaveButton" type="Button" parent="HBoxContainer"]
 unique_name_in_owner = true
-margin_left = 193.0
-margin_right = 219.0
+margin_left = 175.0
+margin_right = 201.0
 margin_bottom = 13.0
 text = "save"
 
 [node name="SavedLabel" type="Label" parent="HBoxContainer"]
 unique_name_in_owner = true
-margin_left = 220.0
+margin_left = 202.0
 margin_top = 1.0
 margin_right = 393.0
 margin_bottom = 12.0
@@ -70,27 +114,69 @@ unique_name_in_owner = true
 margin_left = 394.0
 margin_right = 492.0
 margin_bottom = 13.0
+hint_tooltip = "Upload this style to the Steam Workshop."
 disabled = true
-text = "upload to workshop"
+text = "upload"
 
 [node name="WorkshopButton2" type="Button" parent="HBoxContainer"]
 unique_name_in_owner = true
 margin_left = 493.0
 margin_right = 566.0
 margin_bottom = 13.0
-text = "visit workshop"
+hint_tooltip = "Open the Steam Workshop."
+text = "workshop"
 
 [node name="OpenFolderButton" type="Button" parent="HBoxContainer"]
 unique_name_in_owner = true
 margin_left = 567.0
 margin_right = 625.0
 margin_bottom = 13.0
-text = "open folder"
+hint_tooltip = "Open the custom styles folder."
+text = "folder"
+
+[node name="FMRow" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+margin_left = 220.0
+margin_top = 40.0
+margin_right = 470.0
+margin_bottom = 53.0
+
+[node name="Sorter" type="Button" parent="FMRow"]
+unique_name_in_owner = true
+margin_right = 68.0
+margin_bottom = 13.0
+rect_min_size = Vector2( 68, 0 )
+text = "Sort: Date"
+
+[node name="SortInvert" type="CheckButton" parent="FMRow"]
+unique_name_in_owner = true
+margin_left = 69.0
+margin_right = 133.0
+margin_bottom = 13.0
+rect_min_size = Vector2( 64, 0 )
+text = "Invert"
+
+[node name="AllOnButton" type="Button" parent="FMRow"]
+unique_name_in_owner = true
+margin_left = 134.0
+margin_right = 187.0
+margin_bottom = 13.0
+rect_min_size = Vector2( 53, 0 )
+text = "all on"
+
+[node name="AllOffButton" type="Button" parent="FMRow"]
+unique_name_in_owner = true
+margin_left = 188.0
+margin_right = 241.0
+margin_bottom = 13.0
+rect_min_size = Vector2( 53, 0 )
+text = "all off"
 
 [node name="StyleCreditsScroll" type="ScrollContainer" parent="."]
 unique_name_in_owner = true
 margin_left = 523.0
-margin_top = 22.0
+margin_top = 68.0
 margin_right = 632.0
 margin_bottom = 336.0
 mouse_filter = 2
@@ -98,7 +184,7 @@ scroll_horizontal_enabled = false
 
 [node name="StyleCreditsList" type="VBoxContainer" parent="StyleCreditsScroll"]
 unique_name_in_owner = true
-margin_right = 103.0
+margin_right = 109.0
 size_flags_horizontal = 3
 custom_constants/separation = 4
 
@@ -120,11 +206,323 @@ margin_bottom = 175.0
 
 [node name="CharacterButtonContainer" type="HBoxContainer" parent="ScrollContainer"]
 unique_name_in_owner = true
+margin_right = 365.0
+margin_bottom = 61.0
 grow_horizontal = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
+[node name="ListPanel" type="Panel" parent="."]
+unique_name_in_owner = true
+margin_left = 7.0
+margin_top = 27.0
+margin_right = 214.0
+margin_bottom = 355.0
+
+[node name="ListScrollContainer" type="ScrollContainer" parent="ListPanel"]
+margin_top = -1.0
+margin_right = 207.0
+margin_bottom = 328.0
+
+[node name="StyleListContainer" type="VBoxContainer" parent="ListPanel/ListScrollContainer"]
+unique_name_in_owner = true
+margin_right = 207.0
+margin_bottom = 329.0
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="FileManagerInterface" parent="ListPanel" instance=ExtResource( 9 )]
+unique_name_in_owner = true
+
+[node name="Window" parent="ListPanel/FileManagerInterface" index="0"]
+margin_left = 150.0
+margin_right = 290.0
+
+[node name="VBoxContainer2" type="VBoxContainer" parent="ListPanel/FileManagerInterface/Window" index="1"]
+margin_left = 1.0
+margin_top = 1.0
+margin_right = 139.0
+margin_bottom = 216.0
+
+[node name="TitleBar" type="Panel" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2"]
+margin_right = 138.0
+margin_bottom = 9.0
+rect_min_size = Vector2( 0, 9 )
+mouse_filter = 1
+size_flags_horizontal = 3
+
+[node name="Title" type="Label" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/TitleBar"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+margin_top = -1.0
+margin_bottom = 2.0
+mouse_filter = 1
+text = "File Manager"
+align = 1
+__meta__ = {
+"_edit_use_anchors_": true
+}
+
+[node name="Contents" type="PanelContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2"]
+margin_top = 10.0
+margin_right = 138.0
+margin_bottom = 215.0
+rect_min_size = Vector2( 0, 10 )
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Control" type="VBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents"]
+margin_left = 1.0
+margin_top = 1.0
+margin_right = 137.0
+margin_bottom = 204.0
+
+[node name="HBoxContainer2" type="HBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control"]
+margin_right = 136.0
+margin_bottom = 24.0
+
+[node name="Close" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer2"]
+unique_name_in_owner = true
+margin_right = 48.0
+margin_bottom = 24.0
+rect_min_size = Vector2( 48, 24 )
+custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
+text = "Close"
+
+[node name="ImportFiles" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer2"]
+unique_name_in_owner = true
+margin_left = 49.0
+margin_right = 136.0
+margin_bottom = 24.0
+size_flags_horizontal = 3
+text = "Import Files"
+
+[node name="ExportFileCustom" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control"]
+unique_name_in_owner = true
+visible = false
+margin_top = 33.0
+margin_right = 136.0
+margin_bottom = 65.0
+size_flags_horizontal = 3
+text = "Export Custom"
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control"]
+margin_top = 25.0
+margin_right = 136.0
+margin_bottom = 50.0
+alignment = 2
+
+[node name="OptionButton" type="OptionButton" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer"]
+unique_name_in_owner = true
+margin_right = 136.0
+margin_bottom = 12.0
+size_flags_horizontal = 3
+theme_type_variation = "ChallengeButton"
+
+[node name="HBoxContainer" type="HBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer"]
+margin_top = 13.0
+margin_right = 136.0
+margin_bottom = 25.0
+
+[node name="ListEdit" type="LineEdit" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer/HBoxContainer"]
+unique_name_in_owner = true
+margin_right = 109.0
+margin_bottom = 12.0
+size_flags_horizontal = 3
+placeholder_text = "List Name"
+caret_blink = true
+caret_blink_speed = 0.5
+
+[node name="SaveList" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer/HBoxContainer"]
+unique_name_in_owner = true
+margin_left = 110.0
+margin_right = 136.0
+margin_bottom = 12.0
+text = "Save"
+
+[node name="Label" type="Label" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control"]
+margin_top = 51.0
+margin_right = 136.0
+margin_bottom = 67.0
+rect_min_size = Vector2( 0, 16 )
+text = "Manage Selected"
+align = 1
+valign = 1
+
+[node name="HBoxContainer" type="HBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control"]
+margin_top = 68.0
+margin_right = 136.0
+margin_bottom = 119.0
+size_flags_horizontal = 3
+
+[node name="VBoxContainer3" type="VBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer"]
+margin_right = 69.0
+margin_bottom = 51.0
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="ExportFile" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3"]
+unique_name_in_owner = true
+margin_right = 69.0
+margin_bottom = 12.0
+size_flags_horizontal = 3
+text = "Export File"
+
+[node name="ExportList" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3"]
+unique_name_in_owner = true
+margin_top = 13.0
+margin_right = 69.0
+margin_bottom = 25.0
+size_flags_horizontal = 3
+text = "Export List"
+
+[node name="ExportListed" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3"]
+unique_name_in_owner = true
+margin_top = 26.0
+margin_right = 69.0
+margin_bottom = 38.0
+size_flags_horizontal = 3
+text = "Export Listed"
+
+[node name="ExportFolder" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3"]
+unique_name_in_owner = true
+margin_top = 39.0
+margin_right = 69.0
+margin_bottom = 51.0
+size_flags_horizontal = 3
+text = "Export Folder"
+
+[node name="VBoxContainer4" type="VBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer"]
+margin_left = 70.0
+margin_right = 136.0
+margin_bottom = 51.0
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="DeleteFile" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4"]
+unique_name_in_owner = true
+margin_right = 66.0
+margin_bottom = 12.0
+size_flags_horizontal = 3
+text = "Delete File"
+
+[node name="DeleteList" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4"]
+unique_name_in_owner = true
+margin_top = 13.0
+margin_right = 66.0
+margin_bottom = 25.0
+size_flags_horizontal = 3
+text = "Delete List"
+
+[node name="DeleteListed" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4"]
+unique_name_in_owner = true
+margin_top = 26.0
+margin_right = 66.0
+margin_bottom = 38.0
+size_flags_horizontal = 3
+text = "Delete Listed"
+
+[node name="DeleteFolder" type="Button" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4"]
+unique_name_in_owner = true
+margin_top = 39.0
+margin_right = 66.0
+margin_bottom = 51.0
+size_flags_horizontal = 3
+text = "Delete Folder"
+
+[node name="Printer" type="Label" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control"]
+unique_name_in_owner = true
+margin_top = 120.0
+margin_right = 136.0
+margin_bottom = 131.0
+size_flags_vertical = 5
+autowrap = true
+
+[node name="VBoxContainer2" parent="ListPanel/FileManagerInterface/Window" index="2"]
+margin_bottom = 216.0
+
+[node name="Contents" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2" index="1"]
+margin_bottom = 215.0
+
+[node name="Control" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents" index="0"]
+margin_bottom = 204.0
+
+[node name="HBoxContainer2" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control" index="0"]
+margin_bottom = 24.0
+
+[node name="Close" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer2" index="0"]
+margin_bottom = 24.0
+
+[node name="ImportFiles" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer2" index="1"]
+margin_bottom = 24.0
+
+[node name="VBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control" index="2"]
+margin_top = 25.0
+margin_bottom = 74.0
+
+[node name="OptionButton" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer" index="0"]
+margin_bottom = 24.0
+
+[node name="HBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer" index="1"]
+margin_top = 25.0
+margin_bottom = 49.0
+
+[node name="ListEdit" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer/HBoxContainer" index="0"]
+margin_bottom = 24.0
+
+[node name="SaveList" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/VBoxContainer/HBoxContainer" index="1"]
+margin_bottom = 24.0
+
+[node name="Label" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control" index="3"]
+margin_top = 75.0
+margin_bottom = 91.0
+
+[node name="HBoxContainer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control" index="4"]
+margin_top = 92.0
+margin_bottom = 191.0
+
+[node name="VBoxContainer3" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer" index="0"]
+margin_bottom = 99.0
+
+[node name="ExportFile" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3" index="0"]
+margin_bottom = 24.0
+
+[node name="ExportList" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3" index="1"]
+margin_top = 25.0
+margin_bottom = 49.0
+
+[node name="ExportListed" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3" index="2"]
+margin_top = 50.0
+margin_bottom = 74.0
+
+[node name="ExportFolder" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer3" index="3"]
+margin_top = 75.0
+margin_bottom = 99.0
+
+[node name="VBoxContainer4" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer" index="1"]
+margin_bottom = 99.0
+
+[node name="DeleteFile" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4" index="0"]
+margin_bottom = 24.0
+
+[node name="DeleteList" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4" index="1"]
+margin_top = 25.0
+margin_bottom = 49.0
+
+[node name="DeleteListed" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4" index="2"]
+margin_top = 50.0
+margin_bottom = 74.0
+
+[node name="DeleteFolder" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control/HBoxContainer/VBoxContainer4" index="3"]
+margin_top = 75.0
+margin_bottom = 99.0
+
+[node name="Printer" parent="ListPanel/FileManagerInterface/Window/VBoxContainer2/Contents/Control" index="5"]
+margin_top = 192.0
+margin_bottom = 203.0
+
 [node name="Panel" type="Panel" parent="."]
+unique_name_in_owner = true
 anchor_left = 1.0
 anchor_right = 1.0
 margin_left = -633.0
@@ -140,7 +538,7 @@ scroll_horizontal_enabled = false
 
 [node name="VBoxContainer" type="VBoxContainer" parent="Panel/ScrollContainer2"]
 margin_right = 201.0
-margin_bottom = 1419.0
+margin_bottom = 1687.0
 size_flags_horizontal = 3
 size_flags_vertical = 3
 custom_constants/separation = 5
@@ -297,19 +695,19 @@ margin_bottom = 0.0
 [node name="HitsparkSection" type="VBoxContainer" parent="Panel/ScrollContainer2/VBoxContainer"]
 margin_top = 47.0
 margin_right = 201.0
-margin_bottom = 107.0
+margin_bottom = 108.0
 script = ExtResource( 8 )
 section_title = "Hit Spark"
 
 [node name="HitsparkConfigCopyPasteRow" type="HBoxContainer" parent="Panel/ScrollContainer2/VBoxContainer/HitsparkSection"]
 unique_name_in_owner = true
 margin_right = 201.0
-margin_bottom = 0.0
 
 [node name="HitsparkTabs" type="TabContainer" parent="Panel/ScrollContainer2/VBoxContainer/HitsparkSection"]
 unique_name_in_owner = true
+margin_top = 1.0
 margin_right = 201.0
-margin_bottom = 60.0
+margin_bottom = 61.0
 rect_min_size = Vector2( 0, 60 )
 tab_align = 0
 
@@ -385,12 +783,12 @@ margin_bottom = 54.0
 unique_name_in_owner = true
 margin_top = 55.0
 margin_right = 201.0
-margin_bottom = 1389.0
+margin_bottom = 1562.0
 
 [node name="AuraSection" type="VBoxContainer" parent="Panel/ScrollContainer2/VBoxContainer"]
-margin_top = 112.0
+margin_top = 113.0
 margin_right = 201.0
-margin_bottom = 1488.0
+margin_bottom = 1662.0
 script = ExtResource( 8 )
 section_title = "Aura"
 
@@ -431,12 +829,12 @@ margin_bottom = 41.0
 unique_name_in_owner = true
 margin_top = 42.0
 margin_right = 201.0
-margin_bottom = 1376.0
+margin_bottom = 1549.0
 
 [node name="BottomSpacer" type="Control" parent="Panel/ScrollContainer2/VBoxContainer"]
-margin_top = 1493.0
+margin_top = 1667.0
 margin_right = 201.0
-margin_bottom = 1513.0
+margin_bottom = 1687.0
 rect_min_size = Vector2( 0, 20 )
 
 [node name="MovingSprite" type="Sprite" parent="."]
@@ -464,21 +862,6 @@ margin_bottom = 354.0
 size_flags_horizontal = 0
 text = "go back"
 
-[node name="ClaimButton" type="Button" parent="."]
-unique_name_in_owner = true
-visible = false
-margin_left = 440.0
-margin_top = 22.0
-margin_right = 522.0
-margin_bottom = 35.0
-size_flags_horizontal = 0
-text = "claim authorship"
-
-[node name="HBoxContainer2" type="HBoxContainer" parent="."]
-margin_right = 40.0
-margin_bottom = 40.0
-mouse_filter = 2
-
 [node name="WorkshopUpdatedLabel" type="RichTextLabel" parent="."]
 unique_name_in_owner = true
 visible = false
@@ -490,21 +873,11 @@ margin_bottom = 38.0
 text = "style uploaded to workshop"
 scroll_active = false
 
-[node name="AllowSaveButton" type="CheckButton" parent="."]
-unique_name_in_owner = true
-margin_left = 216.0
-margin_top = 22.0
-margin_right = 292.0
-margin_bottom = 35.0
-hint_tooltip = "If disabled, anyone who wants to save your style from a match will need express permission."
-size_flags_horizontal = 0
-pressed = true
-text = "auto share"
-align = 2
-
 [connection signal="text_changed" from="HBoxContainer/StyleName" to="." method="_on_StyleName_text_changed"]
 [connection signal="text_entered" from="HBoxContainer/StyleName" to="." method="_on_StyleName_text_entered"]
 [connection signal="pressed" from="HBoxContainer/WorkshopButton" to="." method="_on_WorkshopButton_pressed"]
 [connection signal="pressed" from="HBoxContainer/WorkshopButton2" to="." method="_on_WorkshopButton2_pressed"]
 [connection signal="pressed" from="HBoxContainer/OpenFolderButton" to="." method="_on_OpenFolderButton_pressed"]
 [connection signal="meta_clicked" from="WorkshopUpdatedLabel" to="." method="_on_WorkshopUpdatedLabel_meta_clicked"]
+
+[editable path="ListPanel/FileManagerInterface"]

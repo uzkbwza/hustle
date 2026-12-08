@@ -143,6 +143,8 @@ var hurtbox_state_change_frames = {
 }
 
 var limb_hurtboxes = []
+var _hurtbox_cache_tick = null
+var _hurtbox_cache = []
 
 var all_hitbox_nodes = []
 var frame_methods = []
@@ -178,7 +180,6 @@ func process_projectile(_projectile):
 
 func get_active_hitboxes():
 	var hitboxes = []
-	var pos = host.get_pos()
 	for start_frame in hitbox_start_frames:
 		var items = hitbox_start_frames[start_frame]
 		for hitbox in items:
@@ -192,11 +193,15 @@ func get_active_hitboxes():
 	return hitboxes
 
 func get_active_hurtboxes():
+	if _hurtbox_cache_tick == current_tick:
+		return _hurtbox_cache
 	var hurtboxes = []
 	for child in get_children():
 		if child is LimbHurtbox:
 			if is_hurtbox_active(child):
 				hurtboxes.append(child)
+	_hurtbox_cache_tick = current_tick
+	_hurtbox_cache = hurtboxes
 	return hurtboxes
 
 func is_hurtbox_active(hurtbox: LimbHurtbox):
@@ -378,13 +383,9 @@ func process_hurtboxes():
 
 
 func copy_data():
-	var d = null
-	if data:
-		if data is Dictionary or data is Array:
-			d = data.duplicate()
-		else:
-			d = data
-	return d
+	if data is Dictionary or data is Array:
+		return data.duplicate(true)
+	return data
 
 #func set(key, value):
 #	if key == "test":
@@ -515,22 +516,24 @@ func play_enter_sfx():
 	enter_sfx_player.play()
 
 func setup_audio():
-	if host and host.is_ghost:
-		return
+	var ghost = host and host.is_ghost
 	if enter_sfx:
-		enter_sfx_player = _make_sfx_player(enter_sfx, enter_sfx_volume)
+		enter_sfx_player = _make_sfx_player(enter_sfx, enter_sfx_volume, ghost)
 
 	if sfx:
-		sfx_player = _make_sfx_player(sfx, sfx_volume)
+		sfx_player = _make_sfx_player(sfx, sfx_volume, ghost)
 
-func _make_sfx_player(stream: AudioStream, volume: float) -> VariableSound2D:
+func _make_sfx_player(stream: AudioStream, volume: float, ghost=false) -> VariableSound2D:
 	var player = VariableSound2D.new()
 	player.bus = "Fx"
 	player.stream = stream
 	player.volume_db = volume
 	player.pitch_variation = sfx_pitch_variation
-	player.override_same_sfx = override_same_sfx
-	player.override_same_wav = override_same_wav
+	player.override_same_sfx = override_same_sfx and !ghost
+	player.override_same_wav = override_same_wav and !ghost
+	if ghost:
+		player.stream = null
+		player.volume_db = -80.0
 	add_child(player)
 	return player
 

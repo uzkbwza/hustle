@@ -1,6 +1,7 @@
 extends Node
 
 const SUPPORTER_PACK = 2232850
+const WORKSHOP_STORE = preload("res://modloader/modio/WorkshopStore.gd")
 
 # Pair-attach limb keys → the two underlying limb names. When an aura's
 # attach_limb is one of these, two particles are spawned (one per limb).
@@ -311,16 +312,20 @@ func load_all_styles():
 #	print(dir.get_current_dir())
 	Global.add_dir_contents(dir, files, _directories, false, ".style")
 
+	var workshop_files = []
 	if SteamHustle.STARTED and SteamHustle.WORKSHOP_ENABLED:
 		var workshop = SteamWorkshop.new()
-		for item in Steam.getSubscribedItems():
+		var subscribed = Steam.getSubscribedItems()
+		if subscribed == null:
+			subscribed = []
+		for item in subscribed:
 			var info : Dictionary
 			info = workshop.get_item_install_info(item)
-			if info.ret:
-				dir.open(info.folder)
-				dir.list_dir_begin(false, true)
-				Global.add_dir_contents(dir, files, _directories, false, ".style")
-	
+			if not info.ret or str(info.get("folder", "")) == "":
+				continue
+			_scan_workshop_styles(str(info.folder), workshop_files, _directories)
+
+	files = _dedupe_styles(workshop_files + files)
 	files.sort_custom(self, "sort_styles")
 #	for file in files:
 #		print(get_style_name(file))
@@ -343,3 +348,22 @@ func get_style_name(path):
 
 func sort_styles(a: String, b: String):
 	return get_style_name(a) < get_style_name(b)
+
+func _dedupe_styles(files: Array) -> Array:
+	var seen := {}
+	var unique := []
+	for path in files:
+		var style_name = get_style_name(path)
+		if seen.has(style_name):
+			continue
+		seen[style_name] = true
+		unique.append(path)
+	return unique
+
+func _scan_workshop_styles(folder: String, out: Array, directories: Array) -> void:
+	var dir = Directory.new()
+	if dir.open(folder) != OK:
+		return
+	if dir.list_dir_begin(true, true) != OK:
+		return
+	Global.add_dir_contents(dir, out, directories, false, ".style")

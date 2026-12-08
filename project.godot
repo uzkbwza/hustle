@@ -109,7 +109,7 @@ _global_script_classes=[ {
 "language": "NativeScript",
 "path": "res://bin/FGCharacter.gdns"
 }, {
-"base": "Reference",
+"base": "",
 "class": "FGObject",
 "language": "NativeScript",
 "path": "res://bin/FGObject.gdns"
@@ -119,7 +119,12 @@ _global_script_classes=[ {
 "language": "GDScript",
 "path": "res://characters/BaseChar.gd"
 }, {
-"base": "Reference",
+"base": "CanvasLayer",
+"class": "FileManagerInterface",
+"language": "GDScript",
+"path": "res://filemanager/FMInterface.gd"
+}, {
+"base": "",
 "class": "FixedMath",
 "language": "NativeScript",
 "path": "res://bin/FixedMath.gdns"
@@ -209,10 +214,30 @@ _global_script_classes=[ {
 "language": "GDScript",
 "path": "res://HurtboxState.gd"
 }, {
+"base": "Node",
+"class": "LanDiscovery",
+"language": "GDScript",
+"path": "res://networking/LanDiscovery.gd"
+}, {
 "base": "CollisionBox",
 "class": "LimbHurtbox",
 "language": "GDScript",
 "path": "res://LimbHurtbox.gd"
+}, {
+"base": "VBoxContainer",
+"class": "ModIOAccountBar",
+"language": "GDScript",
+"path": "res://modloader/modio/ModIOAccountBar.gd"
+}, {
+"base": "GridContainer",
+"class": "ModIOBrowserRow",
+"language": "GDScript",
+"path": "res://modloader/modio/ModIOBrowserRow.gd"
+}, {
+"base": "Node",
+"class": "ModIOUploadAPI",
+"language": "GDScript",
+"path": "res://modloader/modio/ModIOUploadAPI.gd"
 }, {
 "base": "Reference",
 "class": "MultiplayerClient",
@@ -224,7 +249,7 @@ _global_script_classes=[ {
 "language": "GDScript",
 "path": "res://characters/mutant/Beast.gd"
 }, {
-"base": "Reference",
+"base": "",
 "class": "NativeMethods",
 "language": "NativeScript",
 "path": "res://bin/NativeMethods.gdns"
@@ -427,6 +452,7 @@ _global_script_class_icons={
 "FGCharacter": "",
 "FGObject": "",
 "Fighter": "",
+"FileManagerInterface": "",
 "FixedMath": "",
 "FixedVec2String": "",
 "ForesightAfterImage": "",
@@ -445,7 +471,11 @@ _global_script_class_icons={
 "HurtAerial": "",
 "HurtGrounded": "",
 "HurtboxState": "",
+"LanDiscovery": "",
 "LimbHurtbox": "",
+"ModIOAccountBar": "",
+"ModIOBrowserRow": "",
+"ModIOUploadAPI": "",
 "MultiplayerClient": "",
 "Mutant": "",
 "NativeMethods": "",
@@ -489,30 +519,37 @@ _global_script_class_icons={
 [application]
 
 config/name="Your Only Move Is HUSTLE"
-run/main_scene="res://Main.tscn"
+run/main_scene="res://Boot.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="YourOnlyMoveIsHUSTLE"
 boot_splash/image="res://splash.png"
 boot_splash/use_filter=false
 boot_splash/bg_color=Color( 0, 0, 0, 1 )
 config/icon="res://icon2.png"
+config/quit_on_go_back=false
 
 [autoload]
 
+Steam="*res://Steam.gd"
 Global="*res://Global.gd"
+FileManager="*res://filemanager/FileManager.gd"
 SteamHustle="*res://SteamY.gd"
 ReplayManager="*res://ReplayManager.gd"
 Network="*res://cl_port/Network.gd"
+ModIO="*res://modloader/modio/ModIO.gd"
 ModLoader="*res://modloader/ModLoader.gd"
 SteamLobby="*res://cl_port/SteamLobby.gd"
 Custom="*res://Custom.gd"
 Hotkeys="*res://Hotkeys.gd"
 ModOverride="*res://ModOverride.gd"
+BorderManager="*res://bordermanager/BorderManager.tscn"
+UIManager="*res://UIManager.gd"
+ModIOAuth="*res://modloader/modio/ModIOAuth.gd"
 
 [debug]
 
 gdscript/warnings/enable=false
-multirun/number_of_windows=2
+multirun/number_of_windows=4
 multirun/window_distance=1270
 multirun/add_custom_args=true
 multirun/first_window_args="listen"
@@ -530,7 +567,7 @@ window/stretch/aspect="keep"
 
 [editor_plugins]
 
-enabled=PoolStringArray( "res://addons/collision_box/plugin.cfg", "res://addons/export_categories/plugin.cfg", "res://addons/helpers/plugin.cfg", "res://addons/limb_finder/plugin.cfg", "res://addons/multirun/plugin.cfg" )
+enabled=PoolStringArray( "res://addons/collision_box/plugin.cfg", "res://addons/export_categories/plugin.cfg", "res://addons/helpers/plugin.cfg", "res://addons/limb_finder/plugin.cfg", "res://addons/mod_exporter/plugin.cfg", "res://addons/multirun/plugin.cfg" )
 
 [global]
 
@@ -617,6 +654,11 @@ open_debug_panel={
 "events": [ Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":0,"alt":false,"shift":false,"control":true,"meta":false,"command":true,"pressed":false,"scancode":0,"physical_scancode":68,"unicode":0,"echo":false,"script":null)
  ]
 }
+swap_mobile_ui={
+"deadzone": 0.5,
+"events": [ Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":0,"alt":false,"shift":false,"control":true,"meta":false,"command":true,"pressed":false,"scancode":0,"physical_scancode":77,"unicode":0,"echo":false,"script":null)
+ ]
+}
 
 [logging]
 
@@ -634,3 +676,4 @@ common/enable_pause_aware_picking=true
 [rendering]
 
 2d/snapping/use_gpu_pixel_snap=true
+quality/filters/texture_filter=0

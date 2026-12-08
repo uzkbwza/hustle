@@ -170,7 +170,7 @@ func global_hitlag(amount, force=false):
 	if !force and !Global.replay_extra_freeze_frames:
 		return
 	if amount > 0 and amount < 1:
-		amount == 1
+		amount = 1
 	emit_signal("global_hitlag", round(amount))
 	if hooks:
 		hooks.global_hitlag(round(amount))
@@ -366,6 +366,15 @@ func copy_to(o: BaseObj):
 #	o.set_facing(get_facing_int())
 	o.update_data()
 	o.sprite.rotation = sprite.rotation
+	o.sprite.visible = sprite.visible
+	var sprite_parent = sprite.get_parent()
+	var o_sprite_parent = o.sprite.get_parent()
+	if sprite_parent != null and o_sprite_parent != null and sprite_parent != o_sprite_parent:
+		for sprite_child in sprite_parent.get_children():
+			if sprite_child is AnimatedSprite and sprite_child != sprite:
+				var o_sprite_child = o_sprite_parent.get_node_or_null(sprite_child.name)
+				if o_sprite_child != null:
+					o_sprite_child.visible = sprite_child.visible
 	o.set_facing(get_facing_int())
 	var pos = get_pos()
 	for i in range(hitboxes.size()):
@@ -499,8 +508,12 @@ func get_global_center():
 	var center = get_hurtbox_center()
 	return 
 
+var _facing_cache = null
+
 func get_facing():
-	return chara.get_facing().keys()[0]
+	if _facing_cache == null:
+		_facing_cache = chara.get_facing().keys()[0]
+	return _facing_cache
 
 func get_opponent():
 	return null
@@ -685,8 +698,9 @@ func screen_bump(dir=Vector2(), screenshake_amount=2.0, screenshake_time=0.1):
 
 func update_collision_boxes():
 #	update_data()
-	hurtbox.facing = get_facing()
-	collision_box.facing = get_facing()
+	var facing = get_facing()
+	hurtbox.facing = facing
+	collision_box.facing = facing
 	var pos = get_pos()
 	collision_box.update_position(pos.x, pos.y)
 	hurtbox.update_position(pos.x, pos.y)
@@ -695,8 +709,10 @@ func set_facing(facing: int):
 	if facing != 1 and facing != -1:
 		facing = 1
 	chara.set_facing(facing)
-	if is_instance_valid(flip):
-		flip.scale.x = -1 if facing < 0 else 1
+	_facing_cache = null
+	var flip_node = flip if is_instance_valid(flip) else get_node_or_null("Flip")
+	if flip_node:
+		flip_node.scale.x = -1 if facing < 0 else 1
 	if initialized:
 		update_data()
 
@@ -736,7 +752,7 @@ func set_y(y: int):
 	chara.set_y(y)
 
 func get_center_position_float():
-	return Vector2(position.x + collision_box.x, position.y + collision_box.y)
+	return get_pos_visual() + Vector2(collision_box.x, collision_box.y)
 	
 func set_pos(x, y):
 	check_params(x, y)
@@ -948,6 +964,35 @@ func deactivate_current_hitbox():
 func deactivate_hitboxes():
 	current_state().terminate_hitboxes()
 	pass
+
+
+
+func is_invulnerable_to(hitbox, attacker):
+	var grounded = is_grounded()
+	var otg = is_otg()
+	
+	if (hitbox is ThrowBox) and !can_be_thrown():
+		return true
+	if (!hitbox.hits_vs_aerial and !grounded) or (!hitbox.hits_vs_grounded and grounded):
+		return true
+	if !otg and !hitbox.hits_vs_standing:
+		return true
+	if otg and not hitbox.hits_otg:
+		return true
+	if hitbox.already_hit_object(self):
+		return true
+	if attacker:
+		if !attacker.is_grounded():
+			if aerial_attack_immune:
+				return true
+		else:
+			if grounded_attack_immune:
+				return true
+		if attacker.id == id and !hitbox.allowed_to_hit_own_team:
+			return true
+	
+	return false
+
 
 
 func hit_by(hitbox: Hitbox):
