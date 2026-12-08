@@ -5,10 +5,13 @@ class_name Game
 const GHOST_FRAMES = 90
 const SUPER_FREEZE_TICKS = 20
 const GHOST_ACTIONABLE_FREEZE_TICKS = 10
+const GHOST_MAX_CATCHUP_TICKS = 4
 const CAMERA_MAX_Y_DIST = 210
 const QUITTER_FOCUS_TICKS = 60
 const CLASH_DAMAGE_DIFF = 25
-const CAMERA_PADDING = 20
+const CAMERA_PADDING_DEFAULT = 20
+
+var CAMERA_PADDING = CAMERA_PADDING_DEFAULT
 
 export(int) var char_distance = 200
 export(int) var stage_width = 1100
@@ -108,7 +111,6 @@ var my_id = 1
 var draw_stage = true
 
 var snapping_camera = false 
-var waiting_for_player_prev = false
 var spectate_tick = -1
 var global_gravity_modifier = "1.0"
 
@@ -144,6 +146,10 @@ var effects: Array = []
 
 var drag_position = null
 
+var touch_points = {}
+var pinch_active = false
+var pinch_last_distance = 0.0
+
 var real_tick = 0
 var super_freeze_ticks = 0
 var super_active = false
@@ -172,7 +178,9 @@ var p2_ghost_ready_tick
 
 var spectating = false
 
-var ghost_time = 0.0
+var ghost_accum = 0.0
+var end_wait_tick = -1
+var end_wait_frames = 0
 
 var camera_zoom = 1.0
 
@@ -180,6 +188,34 @@ var camera_zoom = 1.0
 
 func get_ticks_left():
 	return time - Utils.int_min(current_tick, time)
+
+func reset_ghost():
+	ghost_simulated_ticks = 0
+	ghost_tick = 0
+	ghost_actionable_freeze_ticks = 0
+	ghost_p1_actionable = false
+	ghost_p2_actionable = false
+	ghost_accum = 0.0
+	p1_ghost_ready_tick = null
+	p2_ghost_ready_tick = null
+	ghost_hidden = false
+	hide()
+	for player in [p1, p2]:
+		if player == null:
+			continue
+		player.ghost_blocked_melee_attack = -1
+		player.ghost_got_hit = false
+		player.ghost_ready_tick = null
+		player.ghost_ready_set = false
+		player.set_color(Color("aca2ff") if player == p1 else Color("ff7a81"))
+		player.ghost_was_in_air = false
+		player.ghost_wrong_block = ""
+		player.ghost_projectile_parry = false
+		player.ghost_reverse = false
+		player.actionable_label.hide()
+		player.hit_frame_label.hide()
+		player.block_frame_label.hide()
+		player.grounded_indicator.hide()
 
 func _ready():
 	hooks.game = self
@@ -191,7 +227,7 @@ func _ready():
 		for fx in fx_node.get_children():
 			fx.free()
 		$GhostStartTimer.start()
-		ghost_time = Time.get_unix_time_from_system()
+		ghost_accum = 0.0
 	else:
 		emit_signal("simulation_continue")
 	hooks.ready()
@@ -217,12 +253,14 @@ func connect_signals(object):
 func copy_to(game: Game):
 	if !game_started:
 		return
+	
 #	var p1_pos = p1.get_pos()
 #	var p2_pos = p2.get_pos()
 #	print(p1_pos)
 #	print(p2_pos)
 #	game.p1.set_pos(p1_pos.x, p1_pos.y)
 #	game.p2.set_pos(p2_pos.x, p2_pos.y)
+	game.CAMERA_PADDING = CAMERA_PADDING
 	game.current_tick = current_tick
 	p1.chara.copy_to(game.p1.chara)
 	p2.chara.copy_to(game.p2.chara)
@@ -233,10 +271,19 @@ func copy_to(game: Game):
 	game.p1.hp = p1.hp
 	game.p2.hp = p2.hp
 	clean_objects()
-	for object in game.objects:
-		object.free()
-	for fx in game.effects:
-		fx.free()
+	for object in game.objects_node.get_children():
+		if is_instance_valid(object):
+			object.free()
+	for fx in game.fx_node.get_children():
+		if is_instance_valid(fx):
+			fx.free()
+	game.objects = []
+	game.active_objects = []
+	game.effects = []
+	game.detached_husks = []
+	for obj_name in game.objs_map.keys():
+		if obj_name != "P1" and obj_name != "P2":
+			game.objs_map.erase(obj_name)
 	# Sync the spawn counter so future ghost spawns get the same names real
 	# would, even though we skip copying disabled objects.
 	game.objs_spawned_count = objs_spawned_count
@@ -250,7 +297,6 @@ func copy_to(game: Game):
 			object.copy_to(new_obj)
 	game.camera.limit_left = camera.limit_left
 	game.camera.limit_right = camera.limit_right
-
 
 func _on_super_started(ticks, player):
 	if is_ghost:
@@ -383,17 +429,31 @@ func forfeit(id):
 func start_game(singleplayer: bool, match_data: Dictionary):
 	self.match_data = match_data
 	
+	CAMERA_PADDING = CAMERA_PADDING_DEFAULT
+	
 	if match_data.has("spectating"):
 		spectating = match_data.spectating
 		if is_ghost:
 			spectating = false
-	if Global.name_paths.has(match_data.selected_characters[1]["name"]):
-		p1 = load(Global.name_paths[match_data.selected_characters[1]["name"]]).instance()
-	else:
+	var p1_path = Global.character_path(match_data.selected_characters[1]["name"])
+	if p1_path == "":
 		return false
-	if Global.name_paths.has(match_data.selected_characters[2]["name"]):
-		p2 = load(Global.name_paths[match_data.selected_characters[2]["name"]]).instance()
-	else:
+	var p1_scene = load(p1_path)
+	if p1_scene == null:
+		return false
+	p1 = p1_scene.instance()
+	if p1 == null:
+		return false
+	var p2_path = Global.character_path(match_data.selected_characters[2]["name"])
+	if p2_path == "":
+		return false
+	var p2_scene = load(p2_path)
+	if p2_scene == null:
+		return false
+	p2 = p2_scene.instance()
+	if p2 == null:
+		return false
+	if !(p1 is Fighter) or !(p2 is Fighter):
 		return false
 	
 	p1.connect("parried", self, "on_parry", [p1])
@@ -476,6 +536,34 @@ func start_game(singleplayer: bool, match_data: Dictionary):
 	p2.init()
 	p1._fire_init_hook()
 	p2._fire_init_hook()
+	
+	if not is_ghost:
+		var player_entries = {1:p1, 2:p2}
+		var match_styles = match_data.get("selected_styles", {})
+		for player_id in player_entries:
+			var player_fighter = player_entries[player_id]
+			var shader_params =  {
+				"extra_replace_color_1": player_fighter.extra_color_1,
+				"extra_replace_color_2": player_fighter.extra_color_2,
+				"use_extra_color_1": player_fighter.use_extra_color_1,
+				"use_extra_color_2": player_fighter.use_extra_color_2,
+				"use_custom_default_extra": false,
+				"custom_default_extra_1": Color.white,
+				"custom_default_extra_2": Color.white,
+			}
+			var border_background = null
+			var border_portrait = null
+			if "border_portrait" in player_fighter:
+				border_background = player_fighter.border_background
+				border_portrait = player_fighter.border_portrait
+				shader_params["use_custom_default_extra"] = player_fighter.use_custom_unstyled_potrait_colors
+				shader_params["custom_default_extra_1"] = player_fighter.unstyled_portrait_extra_1
+				shader_params["custom_default_extra_2"] = player_fighter.unstyled_portrait_extra_2
+			BorderManager.set_style_params(player_id, shader_params)
+			BorderManager.set_background(player_id, border_background)
+			BorderManager.set_portrait(player_id, border_portrait)
+			BorderManager.apply_style(player_id, match_styles.get(player_id, null))
+		BorderManager.show_character_art()
 
 	if match_data.has("selected_styles"):
 		var style1 = match_data.selected_styles[1]
@@ -578,10 +666,10 @@ func start_game(singleplayer: bool, match_data: Dictionary):
 		if match_data.has("p2_starting_meter"):
 			p2.gain_super_meter(p2.fixed.round(p2.fixed.mul(str(Fighter.MAX_SUPER_METER), match_data.p2_starting_meter)))
 		if match_data.has("p1_starting_health"):
-			p1.hp = int(round(p1.MAX_HEALTH * float(match_data.p1_starting_health) / 100.0))
+			p1.hp = p1.fixed.round(p1.fixed.div(p1.fixed.mul(str(p1.MAX_HEALTH), str(match_data.p1_starting_health)), "100"))
 			p1.trail_hp = p1.hp
 		if match_data.has("p2_starting_health"):
-			p2.hp = int(round(p2.MAX_HEALTH * float(match_data.p2_starting_health) / 100.0))
+			p2.hp = p2.fixed.round(p2.fixed.div(p2.fixed.mul(str(p2.MAX_HEALTH), str(match_data.p2_starting_health)), "100"))
 			p2.trail_hp = p2.hp
 	elif match_data.has("starting_meter"):
 		var meter_amount = p1.fixed.round(p1.fixed.mul(str(Fighter.MAX_SUPER_METER), match_data.starting_meter))
@@ -789,6 +877,7 @@ func tick():
 	else :
 		ReplayManager.frames.finished = true
 	if should_game_end():
+		_record_end_reason()
 		# Spectators autosave from end_game instead (with the streamed user_data
 		# names, not the local network usernames, which a spectator doesn't have
 		# mapped). Both paths share Network.replay_saved, so excluding spectators
@@ -880,8 +969,8 @@ func forward_movement(p1_state,p2_state):
 	return 0
 
 func lower_health(_1,_2):
-	var p1_hp = p1.hp/p1.MAX_HEALTH
-	var p2_hp = p2.hp/p2.MAX_HEALTH
+	var p1_hp = p1.hp * p2.MAX_HEALTH
+	var p2_hp = p2.hp * p1.MAX_HEALTH
 	if(p1_hp==p2_hp):
 		return 0
 	return 1 if p1_hp<p2_hp else 2
@@ -1177,7 +1266,7 @@ func apply_hitboxes(players):
 	var player_hit_object = false
 	var players_to_hit = []
 	var objects_hit_player = false
-	
+
 	# Pre-pass: update every active object's hitbox positions BEFORE running
 	# any overlap check. Without this the collision loop has an iteration-
 	# order race — the inner check on iter 1 reads opp's stale hitbox pos
@@ -1252,26 +1341,48 @@ func apply_hitboxes(players):
 
 	hooks.post_apply_hitboxes(players)
 
+
+
 func get_colliding_hitbox(hitboxes, hurtbox) -> Hitbox:
 	var hit_by = null
+
+	var hitbox_target = hurtbox is Hitbox
+	var host = hurtbox.host if hitbox_target else hurtbox.get_parent()
+	if host is ObjectState:
+		host = host.host
+	if host == null or !is_instance_valid(host) or !(host is BaseObj):
+		return null
+	var grounded = true if hitbox_target else host.is_grounded()
+	var otg = false if hitbox_target else host.is_otg()
+	var active_limbs = null
+	
 	for hitbox in hitboxes:
 		if hitbox is Hitbox:
-			var host = hurtbox.get_parent()
-			if host is ObjectState:
-				host = host.host
-			var attacker = hitbox.host
-			var grounded = (host.is_grounded() if !(hurtbox is Hitbox) else true)
-			var otg = (host.is_otg() if !(hurtbox is Hitbox) else false)
 			if !hitbox.overlaps(hurtbox):
+				if active_limbs == null:
+					if !hitbox_target and host.has_method("current_state"):
+						var host_state = host.current_state()
+						if host_state:
+							active_limbs = host_state.get_active_hurtboxes()
+					if active_limbs == null:
+						active_limbs = []
 				var any_collisions = false
-				if host and host.current_state():
-					for hurtbox_ in host.current_state().get_active_hurtboxes():
-						if hitbox.overlaps(hurtbox_):
-							any_collisions = true
-							break
+				for hurtbox_ in active_limbs:
+					if hitbox.overlaps(hurtbox_):
+						any_collisions = true
+						break
 				if !any_collisions:
 					continue
 			
+			var attacker = hitbox.host
+			if host.is_invulnerable_to(hitbox, attacker):
+				continue
+			if !hitbox_target:
+				hit_by = hitbox
+				continue
+			if attacker != null and is_instance_valid(attacker) and attacker is BaseObj and attacker.is_invulnerable_to(hurtbox, host):
+				continue
+
 			if hitbox is ThrowBox:
 				if !host.can_be_thrown():
 					if host.is_in_group("Fighter") and host.blockstun_ticks > 0:
@@ -1299,6 +1410,7 @@ func get_colliding_hitbox(hitboxes, hurtbox) -> Hitbox:
 						continue
 				if attacker.id == host.id and !hitbox.allowed_to_hit_own_team:
 					continue
+			
 			hit_by = hitbox
 
 	return hit_by
@@ -1323,6 +1435,10 @@ func simulate_one_tick():
 
 func resimulate():
 	while ReplayManager.resimulating:
+		if Network.multiplayer_active and Network.resim_target_tick >= 0 and current_tick >= Network.resim_target_tick:
+			ReplayManager.resimulating = false
+			camera.reset_shake()
+			break
 		tick()
 		show_state()
 	show_state()
@@ -1342,11 +1458,26 @@ func start_playback():
 	emit_signal("playback_requested")
 	hooks.playback_started()
 
+func _record_end_reason():
+	if ReplayManager.frames.has("end_reason"):
+		return
+	if forfeit or forfeit_player != null:
+		ReplayManager.frames["end_reason"] = "forfeit"
+	elif p1.hp <= 0 or p2.hp <= 0:
+		ReplayManager.frames["end_reason"] = "ko"
+	elif current_tick > time:
+		ReplayManager.frames["end_reason"] = "timeout"
+	else:
+		ReplayManager.frames["end_reason"] = "unknown"
+
 func end_game():
 	if game_finished:
 		return
+	_record_end_reason()
 	game_end_tick = current_tick
 	game_finished = true
+	end_wait_tick = -1
+	end_wait_frames = 0
 	p1.game_over = true
 	p2.game_over = true
 
@@ -1367,7 +1498,7 @@ func end_game():
 
 	if !is_ghost:
 		if !ReplayManager.playback and !ReplayManager.replaying_ingame and !is_in_replay:
-			if !Network.multiplayer_active and !SteamLobby.SPECTATING:
+			if !Network.multiplayer_active and !SteamLobby.SPECTATING and !Network.relay_spectating:
 				SteamHustle.unlock_achievement("ACH_CHESS")
 		ReplayManager.play_full = true
 	var winner = 0
@@ -1537,18 +1668,20 @@ func _process(delta):
 		camera_snap_position = camera.position
 
 	if is_ghost and Global.ghost_speed > 2:
-		var current_time = Time.get_unix_time_from_system()
-		var ghost_delta = current_time - ghost_time
 		var fps = 60
 		var fixed_delta = 1.0 / fps
 		var min_delta = fixed_delta * (1.0 / Global.get_ghost_speed_modifier())
-		if ghost_delta >= min_delta:
-			ghost_time = current_time
-			if ghost_actionable_freeze_ticks > 0:
-				pass
-			else:
-				for i in range(floor(ghost_delta / min_delta)):
-					call_deferred("ghost_tick")
+		ghost_accum += min(delta, min_delta * GHOST_MAX_CATCHUP_TICKS)
+		var ticks = int(ghost_accum / min_delta)
+		if ticks > GHOST_MAX_CATCHUP_TICKS:
+			ticks = GHOST_MAX_CATCHUP_TICKS
+		if ticks > 0:
+			ghost_accum -= ticks * min_delta
+		if ghost_actionable_freeze_ticks > 0:
+			ghost_accum = 0.0
+		else:
+			for i in range(ticks):
+				call_deferred("ghost_tick")
 		
 
 func playback_speed_allows_tick() -> bool:
@@ -1581,8 +1714,14 @@ func _physics_process(_delta):
 				process_tick()
 		else:
 			call_deferred("simulate_one_tick")
-			if !buffer_playback and current_tick >= game_end_tick + 120:
-				start_playback()
+			if !buffer_playback:
+				if current_tick == end_wait_tick:
+					end_wait_frames += 1
+				else:
+					end_wait_tick = current_tick
+					end_wait_frames = 0
+				if current_tick >= game_end_tick + 120 or end_wait_frames > 180:
+					start_playback()
 	else:
 		if ghost_actionable_freeze_ticks > 0:
 			ghost_actionable_freeze_ticks -= 1
@@ -1621,8 +1760,6 @@ func _physics_process(_delta):
 	if is_instance_valid(ghost_game):
 		ghost_game.camera.global_position = camera.global_position
 	#		undo()
-	waiting_for_player_prev = is_waiting_on_player()
-	
 	if !is_ghost and buffer_playback:
 		ReplayManager.resimulating = false
 		ReplayManager.play_full = false
@@ -1638,6 +1775,34 @@ func _physics_process(_delta):
 	#				if game.current_tick == input_tick:
 					var input = ReplayManager.frames[id][input_tick]
 					get_player(id).on_action_selected(input.action, input.data, input.extra)
+
+func queue_ghost_block_continue(player):
+	if player.queued_action != null:
+		return
+	if player.hitlag_ticks > 0 or player.blockstun_ticks > 0:
+		return
+	if !player.current_state().get("IS_NEW_PARRY"):
+		return
+	if player.current_state().get("push") or player.current_state().get("autoguard"):
+		return
+	if !player.current_state().interruptible_on_opponent_turn:
+		return
+	var hold_action = player.current_state().get_hold_restart()
+	if hold_action == "" or !(hold_action in player.state_machine.states_map):
+		return
+	player.queued_action = hold_action
+	player.queued_data = player.current_state().data
+	player.queued_extra = null
+
+func _show_ghost_block_label(p):
+	if p.ghost_blocked_melee_attack < 0 or p.block_frame_label.visible:
+		return
+	p.block_frame_label.show()
+	if p.ghost_wrong_block == "":
+		var word = "Parry" if p.ghost_projectile_parry else "Block"
+		p.block_frame_label.text = "%s @ %sf" % [word, ghost_simulated_ticks]
+	else:
+		p.block_frame_label.text = "Parry %s @ %sf" % [p.ghost_wrong_block, p.ghost_blocked_melee_attack]
 
 func ghost_tick():
 #	p1.actionable_label.hide()
@@ -1661,13 +1826,8 @@ func ghost_tick():
 		if ghost_simulated_ticks > GHOST_FRAMES:
 			emit_signal("ghost_finished")
 
-		if p1.ghost_blocked_melee_attack > 0 and !p1.block_frame_label.visible:
-			p1.block_frame_label.show()
-			p1.block_frame_label.text = "Parry %s @ %sf" % [p1.ghost_wrong_block, p1.ghost_blocked_melee_attack]
-		
-		if p2.ghost_blocked_melee_attack > 0 and !p2.block_frame_label.visible:
-			p2.block_frame_label.show()
-			p2.block_frame_label.text = "Parry %s @ %sf" % [p2.ghost_wrong_block, p2.ghost_blocked_melee_attack]
+		_show_ghost_block_label(p1)
+		_show_ghost_block_label(p2)
 	
 		var p1_tick = ghost_simulated_ticks+(p1.hitlag_ticks if !ghost_p2_actionable else 0)
 		if (p1.state_interruptable or p1.dummy_interruptable or p1.state_hit_cancellable) and not ghost_p1_actionable:
@@ -1677,7 +1837,7 @@ func ghost_tick():
 			p1_ghost_ready_tick = null
 		if p1.ghost_got_hit and !p1.hit_frame_label.visible:
 			p1.hit_frame_label.show()
-			p1.hit_frame_label.text = "Hit @ %sf" % p1.turn_frames
+			p1.hit_frame_label.text = "Hit @ %sf" % ghost_simulated_ticks
 		if(ghost_simulated_ticks==p1_ghost_ready_tick):
 #		if(ghost_tick/ghost_multiplier==p1_ghost_ready_tick):
 			p1.ghost_ready_tick = p1_ghost_ready_tick
@@ -1688,6 +1848,7 @@ func ghost_tick():
 				ghost_actionable_freeze_ticks = GHOST_ACTIONABLE_FREEZE_TICKS
 			else:
 				ghost_actionable_freeze_ticks = 1
+			ghost_accum = 0.0
 			if !p1.actionable_label.visible:
 				p1.actionable_label.show()
 				p1.actionable_label.text = "Ready\nin %sf" % p1.turn_frames
@@ -1704,6 +1865,8 @@ func ghost_tick():
 #					p1.grounded_indicator.visible = p1.is_grounded()
 					p2.grounded_indicator.visible = p2.is_grounded() and p2.ghost_was_in_air
 				ghost_p2_actionable = true
+				if !p1.current_state().get("IS_NEW_PARRY"):
+					queue_ghost_block_continue(p2)
 
 #			else:
 #				ghost_actionable_freeze_ticks = 1
@@ -1715,7 +1878,7 @@ func ghost_tick():
 			p2_ghost_ready_tick = null
 		if p2.ghost_got_hit and !p2.hit_frame_label.visible:
 			p2.hit_frame_label.show()
-			p2.hit_frame_label.text = "Hit @ %sf" % p2.turn_frames
+			p2.hit_frame_label.text = "Hit @ %sf" % ghost_simulated_ticks
 		if(ghost_simulated_ticks==p2_ghost_ready_tick):
 			p2.ghost_ready_tick = p2_ghost_ready_tick
 			p2_ghost_ready_tick = null
@@ -1725,6 +1888,7 @@ func ghost_tick():
 				ghost_actionable_freeze_ticks = GHOST_ACTIONABLE_FREEZE_TICKS
 			else:
 				ghost_actionable_freeze_ticks = 1
+			ghost_accum = 0.0
 			if !p2.actionable_label.visible:
 				p2.actionable_label.show()
 				p2.actionable_label.text = "Ready\nin %sf" % p2.turn_frames
@@ -1733,6 +1897,8 @@ func ghost_tick():
 			emit_signal("ghost_my_turn")
 			if p1.current_state().interruptible_on_opponent_turn or p1.feinting or negative_on_hit(p1):
 				ghost_p1_actionable = true
+				if !p2.current_state().get("IS_NEW_PARRY"):
+					queue_ghost_block_continue(p1)
 				if !p1.actionable_label.visible:
 					p1.actionable_label.show()
 					if p1.current_state().anim_length == p1.current_state().current_tick + 1 or p1.current_state().iasa_at == p1.current_state().current_tick:
@@ -1763,13 +1929,19 @@ func _unhandled_input(event: InputEvent):
 			mouse_pressed = false
 			drag_position = null
 	if event is InputEventMouseMotion:
-		if drag_position and ((is_waiting_on_player() and !ReplayManager.playback) or Global.frame_advance):
+		if drag_position and not pinch_active and ((is_waiting_on_player() and !ReplayManager.playback) or Global.frame_advance):
 			# event.relative is in screen pixels; camera position is in world
 			# units. scale by zoom so the panned point stays under the cursor
 			# at any zoom level.
 			camera.global_position -= event.relative * camera.zoom
 			snapping_camera = false
-		
+	if event is InputEventScreenTouch:
+		_handle_screen_touch(event)
+	if event is InputEventScreenDrag:
+		_handle_screen_drag(event)
+	if event is InputEventMagnifyGesture and !is_ghost:
+		var magnify = event as InputEventMagnifyGesture
+		_apply_zoom_factor(1.0 / magnify.factor)
 	if !is_ghost and (singleplayer or spectating):
 			if event.is_action_pressed("playback"):
 				if !ReplayManager.resimulating and current_tick > 0:
@@ -1816,6 +1988,47 @@ func zoom_out():
 
 func reset_zoom():
 	camera_zoom = 1.0
+	emit_signal("zoom_changed")
+	update_camera_limits()
+
+func _handle_screen_touch(event: InputEventScreenTouch):
+	if is_ghost:
+		return
+	if event.pressed:
+		touch_points[event.index] = event.position
+	else:
+		touch_points.erase(event.index)
+	if touch_points.size() == 2:
+		pinch_active = true
+		pinch_last_distance = _pinch_distance()
+	else:
+		pinch_active = false
+		pinch_last_distance = 0.0
+
+func _handle_screen_drag(event: InputEventScreenDrag):
+	if is_ghost:
+		return
+	if not touch_points.has(event.index):
+		return
+	touch_points[event.index] = event.position
+	if touch_points.size() != 2:
+		return
+	var dist = _pinch_distance()
+	if pinch_last_distance > 0.0 and dist > 0.0:
+		_apply_zoom_factor(pinch_last_distance / dist)
+	pinch_last_distance = dist
+
+func _pinch_distance():
+	var keys = touch_points.keys()
+	return touch_points[keys[0]].distance_to(touch_points[keys[1]])
+
+func _apply_zoom_factor(factor):
+	if factor <= 0.0:
+		return
+	var new_zoom = clamp(camera_zoom * factor, 0.2, 3.0)
+	if is_equal_approx(new_zoom, camera_zoom):
+		return
+	camera_zoom = new_zoom
 	emit_signal("zoom_changed")
 	update_camera_limits()
 
