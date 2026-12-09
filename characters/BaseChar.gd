@@ -236,12 +236,12 @@ export var unstyled_portrait_extra_2 := Color("FF00FF")
 export var select_sfx_1 :AudioStream = null
 export var select_sfx_1_delay_sec := 0.0
 export var select_sfx_1_vol_db := -10.0
-export var select_sfx_1_base_pitch := 0.0
+export var select_sfx_1_base_pitch := 1.0
 export var select_sfx_1_pitch_variation := 0.1
 export var select_sfx_2 :AudioStream = null
 export var select_sfx_2_delay_sec := 0.0
 export var select_sfx_2_vol_db := -10.0
-export var select_sfx_2_base_pitch := 0.0
+export var select_sfx_2_base_pitch := 1.0
 export var select_sfx_2_pitch_variation := 0.1
 
 
@@ -1447,15 +1447,15 @@ func reset_combo():
 func create_speed_after_image(color: Color = Color.white, lifetime=0.2):
 	if is_ghost or ReplayManager.resimulating:
 		return
-	call_deferred("_create_speed_after_image", color)
+	call_deferred("_create_speed_after_image", color, lifetime)
 
-func create_speed_after_image_from_style(which=2):
+func create_speed_after_image_from_style(which=2, lifetime=0.2):
 	var color = style_extra_color_2 if (style_extra_color_2 and applied_style) else extra_color_2
 	if which == 1:
 		color = style_extra_color_1 if (style_extra_color_1 and applied_style) else extra_color_1
 
 	color.a = 0.5
-	create_speed_after_image(color)
+	create_speed_after_image(color, lifetime)
 
 func _create_speed_after_image(color: Color = Color.white, lifetime=0.2):
 	var speed_image_effect = preload("res://fx/SpeedImageEffect.tscn")
