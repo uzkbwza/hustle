@@ -253,6 +253,7 @@ func connect_signals(object):
 func copy_to(game: Game):
 	if !game_started:
 		return
+	
 #	var p1_pos = p1.get_pos()
 #	var p2_pos = p2.get_pos()
 #	print(p1_pos)
@@ -270,10 +271,10 @@ func copy_to(game: Game):
 	game.p1.hp = p1.hp
 	game.p2.hp = p2.hp
 	clean_objects()
-	for object in game.objects:
+	for object in game.objects_node.get_children():
 		if is_instance_valid(object):
 			object.free()
-	for fx in game.effects:
+	for fx in game.fx_node.get_children():
 		if is_instance_valid(fx):
 			fx.free()
 	game.objects = []
