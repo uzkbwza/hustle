@@ -17,6 +17,7 @@ var _mobile = false
 var _force_button = null
 var _drag_scroll = null
 var _drag_active = false
+var _drag_pending = false
 var _drag_start = Vector2()
 var _drag_last = Vector2()
 var _drag_touch_id = -1
@@ -576,7 +577,7 @@ func _input(event):
 			_begin_drag(event.position)
 		else:
 			_end_drag()
-	elif event is InputEventMouseMotion and _drag_scroll != null:
+	elif event is InputEventMouseMotion and (_drag_scroll != null or _drag_pending):
 		if event.button_mask & BUTTON_MASK_LEFT:
 			_update_drag(event.position)
 		else:
@@ -584,8 +585,14 @@ func _input(event):
 
 func _begin_drag(pos):
 	_drag_active = false
+	_drag_pending = true
 	_drag_start = pos
 	_drag_last = pos
+	_drag_scroll = null
+
+func _resolve_drag_scroll():
+	_drag_pending = false
+	var pos = _drag_start
 	var sc = _find_scroll_at(pos)
 	if sc == null or _on_scrollbar(sc, pos) or _interactive_at(sc, pos) != null:
 		_drag_scroll = null
@@ -604,8 +611,9 @@ func _draggable_window_at(pos):
 		var item = stack.pop_back()
 		var node = item[0]
 		var depth = item[1]
-		if node is Window and not node.static_ and node.is_visible_in_tree() \
-				and node.get_global_rect().has_point(pos) and depth >= best_depth:
+		if node is CanvasItem and not node.is_visible_in_tree():
+			continue
+		if node is Window and not node.static_ and node.get_global_rect().has_point(pos) and depth >= best_depth:
 			best = node
 			best_depth = depth
 		for child in node.get_children():
@@ -644,6 +652,10 @@ func _on_scrollbar(sc, pos):
 	return false
 
 func _update_drag(pos):
+	if _drag_pending:
+		if pos.distance_to(_drag_start) <= SCROLL_DRAG_THRESHOLD:
+			return
+		_resolve_drag_scroll()
 	if _drag_scroll == null or not is_instance_valid(_drag_scroll):
 		_reset_drag()
 		return
@@ -687,6 +699,7 @@ func _control_at(root, pos):
 func _reset_drag():
 	_drag_scroll = null
 	_drag_active = false
+	_drag_pending = false
 
 func _find_scroll_at(pos):
 	var best = null
@@ -696,7 +709,9 @@ func _find_scroll_at(pos):
 		var entry = stack.pop_back()
 		var node = entry[0]
 		var depth = entry[1]
-		if node is ScrollContainer and node.is_visible_in_tree():
+		if node is CanvasItem and not node.is_visible_in_tree():
+			continue
+		if node is ScrollContainer:
 			if node.get_global_rect().has_point(pos) and depth > best_depth:
 				best = node
 				best_depth = depth

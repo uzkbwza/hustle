@@ -39,7 +39,8 @@ func tick():
 	pass
 
 func reset_line():
-	last_pos_visual = global_position
+	update_data()
+	last_pos_visual = get_pos_visual()
 	pass
 
 func reset_speed():

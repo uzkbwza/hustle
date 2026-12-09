@@ -1866,6 +1866,7 @@ func open_steam_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%Lobby".hide()
 	$"%DirectConnectLobby".hide()
+	$"%SteamLobby".hide()
 	$"%SteamLobbyList".show()
 	hide_main_menu()
 
@@ -1873,6 +1874,7 @@ func open_relay_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
 	$"%DirectConnectLobby".hide()
+	$"%SteamLobby".hide()
 	$"%Lobby".show()
 	hide_main_menu()
 
@@ -1880,6 +1882,7 @@ func open_direct_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
 	$"%Lobby".hide()
+	$"%SteamLobby".hide()
 	$"%DirectConnectLobby".show()
 	hide_main_menu()
 
@@ -2533,37 +2536,20 @@ func _on_resim_denied():
 
 
 
-func _clear_particle_effect(particle):
-	if particle is CustomTrailParticle:
-		particle.restart()
-		if particle.get("active_burst_clones") != null:
-			for clone in particle.active_burst_clones:
-				if is_instance_valid(clone):
-					clone.queue_free()
-			particle.active_burst_clones.clear()
-		return
-	for child in particle.get_children():
-		if child is CustomTrailParticle:
-			particle.queue_free()
-			return
-	if particle.has_method("stop_emitting"):
-		particle.stop_emitting()
-	particle.hide()
-
 func _on_ClearParticlesButton_pressed():
 	if is_instance_valid(game):
-		var seen = {}
 		for particle in game.effects:
 			if !is_instance_valid(particle):
 				continue
-			seen[particle.get_instance_id()] = true
-			if particle.get_parent() == game.fx_node:
+			var has_trail = false
+			for child in particle.get_children():
+				if child is CustomTrailParticle:
+					has_trail = true
+					break
+			if has_trail:
 				particle.queue_free()
 			else:
-				_clear_particle_effect(particle)
-		for child in game.fx_node.get_children():
-			if is_instance_valid(child) and !seen.has(child.get_instance_id()):
-				child.queue_free()
+				particle.hide()
 		for player_id in [1, 2]:
 			var player = game.get_player(player_id)
 			if !is_instance_valid(player):

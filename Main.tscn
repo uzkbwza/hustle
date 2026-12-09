@@ -1431,9 +1431,9 @@ margin_bottom = 20.0
 mouse_filter = 2
 
 [node name="Padding" type="Control" parent="UILayer/GameUI/BottomBar/ActionButtons/VBoxContainer/P1InfoContainer/P1SuperContainer"]
-margin_right = 20.0
+margin_right = 90.0
 margin_bottom = 20.0
-rect_min_size = Vector2( 20, 0 )
+rect_min_size = Vector2( 90, 0 )
 mouse_filter = 2
 
 [node name="P1SuperMeter" type="TextureProgress" parent="UILayer/GameUI/BottomBar/ActionButtons/VBoxContainer/P1InfoContainer/P1SuperContainer"]
@@ -1562,10 +1562,10 @@ mouse_filter = 2
 texture = ExtResource( 35 )
 
 [node name="Padding" type="Control" parent="UILayer/GameUI/BottomBar/ActionButtons/VBoxContainer2/P2InfoContainer/P2SuperContainer"]
-margin_left = 299.0
+margin_left = 229.0
 margin_right = 319.0
 margin_bottom = 20.0
-rect_min_size = Vector2( 20, 0 )
+rect_min_size = Vector2( 90, 0 )
 mouse_filter = 2
 
 [node name="P2ActionButtons" parent="UILayer/GameUI/BottomBar/ActionButtons/VBoxContainer2" instance=ExtResource( 3 )]
@@ -2949,6 +2949,11 @@ text = "enable border art"
 [node name="ShowBootUIButton" type="CheckButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
 unique_name_in_owner = true
 text = "show load info on boot"
+[node name="LoadModListButton" type="CheckButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
+unique_name_in_owner = true
+pressed = false
+hint_tooltip = "Builds the mod list at boot even while mods are disabled. Off by default to skip the mod list work in that case."
+text = "load modlist when mods are disabled"
 [node name="ForceAltUIButton" type="CheckButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
 unique_name_in_owner = true
 pressed = true

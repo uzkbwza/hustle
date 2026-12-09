@@ -1935,6 +1935,10 @@ remotesync func sync_character_selection(player_id, character, style=null):
 
 remotesync func open_chara_select():
 	print("opening character select")
+	ReplayManager.playback = false
+	ReplayManager.replaying_ingame = false
+	ReplayManager.resimulating = false
+	ReplayManager.resim_tick = null
 	player_name_colors.clear()
 	if Global.has_name_color():
 		rpc_("sync_name_color", [player_id, Global.get_name_color().to_html(false)])

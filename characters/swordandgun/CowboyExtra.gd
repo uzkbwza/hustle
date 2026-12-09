@@ -27,7 +27,6 @@ func get_extra():
 	}
 
 func show_options():
-	print("[DRAWDBG] show_options id=", fighter.id, " (hiding) state=", fighter.current_state().state_name, " ctick=", fighter.current_state().current_tick)
 	$"%ShootButton".hide()
 	$"%ShootButton".pressed = false
 	$"%DetonateButton".hide()
@@ -63,7 +62,6 @@ func reset():
 	# Hold is the default selection here, so the draw is conditional.
 	$"%ShootButton".visible = draw_cancel_available()
 	$"%ShootButton".text = "Draw on Block" if fighter.draw_cancel_on_block_only(fighter.current_state(), true) else "Draw"
-	print("[DRAWDBG] reset id=", fighter.id, " state=", fighter.current_state().state_name, " ctick=", fighter.current_state().current_tick, " vis=", $"%ShootButton".visible)
 
 	block_disable()
 
@@ -138,7 +136,6 @@ func update_selected_move(move_state):
 	# a try_shoot move draws on hit/whiff too, so it stays "Draw".
 	var label_state = move_state if fresh else fighter.current_state()
 	$"%ShootButton".text = "Draw on Block" if fighter.draw_cancel_on_block_only(label_state, !fresh) else "Draw"
-	print("[DRAWDBG] usm id=", fighter.id, " move=", (move_state.state_name if move_state else "null"), " cur=", fighter.current_state().state_name, " ctick=", fighter.current_state().current_tick, " fresh=", fresh, " vis=", show_draw)
 	if fighter.after_image_object != null:
 		$"%DetonateButton".show()
 		update_tp_button()

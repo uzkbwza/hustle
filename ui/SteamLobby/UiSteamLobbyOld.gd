@@ -223,6 +223,10 @@ func show():
 	init()
 
 func init():
+	if SteamLobby.LOBBY_ID == 0:
+		$"%GameSettingsPanelContainer".hide()
+		$"%LoadingLobbyRect".hide()
+		return
 	if SteamLobby.REMATCHING_ID != 0:
 #		SteamLobby.set_status("busy")
 		Steam.setLobbyMemberData(SteamLobby.LOBBY_ID, "game_started", "false")

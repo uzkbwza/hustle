@@ -61,7 +61,7 @@ func bounce_full_control(force=false):
 	var creator = host.get_owned_fighter()
 	if creator.is_in_group("Fighter") and creator.id == host.id:
 		var di = creator.current_di
-		var di_active = di.x != 0 or di.y != 0
+		var di_active = !fixed.eq(str(di.x), "0") or !fixed.eq(str(di.y), "0")
 		if di_active or force:
 			host.reset_speed()
 			var dir = fixed.normalized_vec(str(di.x), str(di.y))
@@ -185,7 +185,7 @@ func on_bounce(di_influence=true, lerp_amount=TERRAIN_DI_AMOUNT):
 		var fighter = host.get_owned_fighter()
 		if fighter and fighter.is_in_group("Fighter"):
 			var di = fighter.current_di
-			if di.x != 0 or di.y != 0:
+			if !fixed.eq(str(di.x), "0") or !fixed.eq(str(di.y), "0"):
 				var dir = fixed.normalized_vec(str(di.x), str(di.y))
 				var bounce_dir_x = fixed.lerp_string(host.dir_x, str(dir.x), lerp_amount)
 				var bounce_dir_y = fixed.lerp_string(host.dir_y, str(dir.y), lerp_amount)

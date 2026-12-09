@@ -190,6 +190,7 @@ func _in_match() -> bool:
 	return SteamLobby.get_status() in ["fighting", "spectating"]
 
 func _update_tabs_visibility():
+	var was_in_match = _was_in_match
 	var in_match = _in_match()
 	# Tabs are only useful in a match — the lobby UI already shows every
 	# player elsewhere, so the players tab would be redundant there, and
@@ -214,12 +215,7 @@ func _update_tabs_visibility():
 		# lobby so the next show isn't stuck on an invisible tab.
 		if $"%Tabs".current_tab != TAB_LOBBY:
 			$"%Tabs".current_tab = TAB_LOBBY
-		else:
-			# Already on lobby tab — current_tab assignment above is a no-op,
-			# so _on_tab_changed won't fire and won't snap to bottom. The lobby
-			# container was just unhidden after being offscreen during the
-			# match, so its scroll has dropped to the top; jump back to the
-			# latest message manually.
+		elif was_in_match:
 			_scroll_lobby_to_bottom_deferred()
 	else:
 		_apply_active_tab()

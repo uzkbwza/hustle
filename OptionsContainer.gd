@@ -20,6 +20,7 @@ func _ready():
 	
 	attach_global_toggle($"%ForceAltUIButton", "force_alt_ui")
 	attach_global_toggle($"%ShowBootUIButton", "show_boot_ui")
+	attach_global_toggle($"%LoadModListButton", "load_modlist_when_mods_disabled")
 	attach_global_toggle($"%ShowBorderArtButton", "show_border_art")
 	attach_global_toggle($"%AutoClearParticlesButton", "auto_clear_particles")
 	
@@ -60,6 +61,7 @@ func _ui_elements() -> Array:
 	return [
 		$"%DisplayJump", $"%GameplayJump", $"%AudioJump", $"%HotkeysJump", $"%ProfileJump",
 		$"%FullscreenButton", $"%ShowBootUIButton", $"%CapFramerateButton", $"%VsyncButton",
+		$"%LoadModListButton",
 		$"%HitboxesButton", $"%ExtraInfoButton", $"%HealthCountButton",
 		$"%NextTurnHudButton", $"%ShowNextTurnOnCharsButton", $"%LastMoveIndicatorButton",
 		$"%ProjectileOwnersButton", $"%PlaybackHotkeysRequireWindowButton",
@@ -98,6 +100,8 @@ func on_setting_changed(option = "", value = null):
 			$"%ForceAltUIButton".set_pressed_no_signal(value)
 		"show_boot_ui":
 			$"%ShowBootUIButton".set_pressed_no_signal(value)
+		"load_modlist_when_mods_disabled":
+			$"%LoadModListButton".set_pressed_no_signal(value)
 		"no_border_art":
 			$"%NoBorderArtButton".set_pressed_no_signal(value)
 

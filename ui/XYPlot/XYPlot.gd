@@ -714,8 +714,8 @@ func midpoint():
 	
 	return Vector2(pos_x, pos_y)
 
-func update_value(p = null, set_buffer_update = true, ignore_snap = false, screen_pos = null):
-	_update_value_impl(p, set_buffer_update, ignore_snap, screen_pos)
+func update_value(p = null, set_buffer_update = true):
+	_update_value_impl(p, set_buffer_update)
 
 func _update_value_impl(p = null, set_buffer_update = true, ignore_snap = false, screen_pos = null):
 	var limit_center = get_limit_center()

@@ -297,6 +297,7 @@ func copy_to(game: Game):
 			object.copy_to(new_obj)
 	game.camera.limit_left = camera.limit_left
 	game.camera.limit_right = camera.limit_right
+	game.show_state()
 
 func _on_super_started(ticks, player):
 	if is_ghost:
@@ -602,7 +603,7 @@ func start_game(singleplayer: bool, match_data: Dictionary):
 	snapping_camera = true
 	self.singleplayer = singleplayer
 	if singleplayer:
-		if match_data["p2_dummy"]:
+		if match_data["p2_dummy"] and !match_data.has("replay") and !match_data.has("replay_challenge"):
 			p2.dummy = true
 		pass
 	elif !is_ghost:
@@ -1837,7 +1838,7 @@ func ghost_tick():
 			p1_ghost_ready_tick = null
 		if p1.ghost_got_hit and !p1.hit_frame_label.visible:
 			p1.hit_frame_label.show()
-			p1.hit_frame_label.text = "Hit @ %sf" % ghost_simulated_ticks
+			p1.hit_frame_label.text = "Hit @ %sf" % p1.turn_frames
 		if(ghost_simulated_ticks==p1_ghost_ready_tick):
 #		if(ghost_tick/ghost_multiplier==p1_ghost_ready_tick):
 			p1.ghost_ready_tick = p1_ghost_ready_tick
@@ -1878,7 +1879,7 @@ func ghost_tick():
 			p2_ghost_ready_tick = null
 		if p2.ghost_got_hit and !p2.hit_frame_label.visible:
 			p2.hit_frame_label.show()
-			p2.hit_frame_label.text = "Hit @ %sf" % ghost_simulated_ticks
+			p2.hit_frame_label.text = "Hit @ %sf" % p2.turn_frames
 		if(ghost_simulated_ticks==p2_ghost_ready_tick):
 			p2.ghost_ready_tick = p2_ghost_ready_tick
 			p2_ghost_ready_tick = null

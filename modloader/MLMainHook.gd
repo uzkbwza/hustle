@@ -8,9 +8,10 @@ func _ready():
 #		#old
 #		#_addModList()
 #		#_addMisingList()
-	var menu = _add_modlist()
-	_populate_mod_menu(menu)
-	_addMisingList()
+	if _should_build_modlist():
+		var menu = _add_modlist()
+		_populate_mod_menu(menu)
+		_addMisingList()
 	
 	if ModLoader.hasMergedModInstalled and not ModLoader.shownMergedModWarning:
 		_add_merged_mod_warning()
@@ -20,6 +21,11 @@ func _ready():
 		_add_mod_options_menu()
 	yield(get_node("../.."), "ready")
 	call_deferred("late_init")
+
+
+
+func _should_build_modlist() -> bool:
+	return ModLoader.active or Global.load_modlist_when_mods_disabled
 
 
 
