@@ -177,7 +177,11 @@ func refresh_multiplayer(_index=null):
 	$"%ActivePlayers".clear()
 	$"%ConnectingLabel".show()
 	Network.setup_relay_multiplayer(get_server_address())
-	yield(Network.multiplayer_client, "connection_succeeded")
+	var client = Network.multiplayer_client
+	if not is_instance_valid(client):
+		$"%ConnectingLabel".hide()
+		return
+	yield(client, "connection_succeeded")
 	$"%ConnectingLabel".hide()
 	show()
 
@@ -243,7 +247,12 @@ func show():
 		host_button.disabled = true
 		join_button.disabled = true
 		$"%ConnectingLabel".show()
-		yield(Network.multiplayer_client, "connection_succeeded")
+		var client = Network.multiplayer_client
+		if not is_instance_valid(client):
+			$"%ConnectingLabel".hide()
+			host_button.disabled = false
+			return
+		yield(client, "connection_succeeded")
 		$"%ConnectingLabel".hide()
 		$"%RefreshTimer".start()
 		host_button.disabled = false

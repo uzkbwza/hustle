@@ -109,9 +109,13 @@ func _boot():
 
 	var loader = get_node_or_null("/root/ModLoader")
 	if loader != null:
-		yield(loader.start(self), "completed")
+		var start_state = loader.start(self)
+		if start_state is GDScriptFunctionState:
+			yield(start_state, "completed")
 
-	yield(Global.refresh_characters_cache(), "completed")
+	var cache_state = Global.refresh_characters_cache()
+	if cache_state is GDScriptFunctionState:
+		yield(cache_state, "completed")
 
 	set_status("Starting game...")
 	set_detail("")

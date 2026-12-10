@@ -241,7 +241,12 @@ func _on_ghost_wait_timer_timeout():
 func _on_loaded_replay(match_data):
 #	match_data["replay"] = true
 #	_on_match_ready(match_data)
-	yield(_Global.css_instance.net_loadReplayChars([match_data.selected_characters[1]["name"], match_data.selected_characters[2]["name"], match_data]), "completed")
+	var css = _Global.css_instance
+	if not is_instance_valid(css):
+		return
+	var load_state = css.net_loadReplayChars([match_data.selected_characters[1]["name"], match_data.selected_characters[2]["name"], match_data])
+	if load_state is GDScriptFunctionState:
+		yield(load_state, "completed")
 	match_data["replay"] = true
 	_on_match_ready(match_data)
 
@@ -270,7 +275,12 @@ func _on_received_spectator_match_data(data):
 	var spectate_cancel = $"%SteamLobby".get_node_or_null("LoadingSpectatorRect/SpectateCancelButton")
 	if spectate_cancel:
 		spectate_cancel.hide()
-	yield(_Global.css_instance.net_loadReplayChars([data.selected_characters[1]["name"], data.selected_characters[2]["name"], data]), "completed")
+	var css = _Global.css_instance
+	if not is_instance_valid(css):
+		return
+	var load_state = css.net_loadReplayChars([data.selected_characters[1]["name"], data.selected_characters[2]["name"], data])
+	if load_state is GDScriptFunctionState:
+		yield(load_state, "completed")
 	data["spectating"] = true
 	_on_match_ready(data)
 
@@ -306,7 +316,9 @@ func _on_match_ready(data):
 	if !match_data.has("replay") and !match_data.has("replay_challenge"):
 		ReplayManager.playback = false
 	if match_data.has("replay_challenge") and match_data.has("selected_characters"):
-		yield(_load_replay_chars_and_wait(match_data), "completed")
+		var chars_state = _load_replay_chars_and_wait(match_data)
+		if chars_state is GDScriptFunctionState:
+			yield(chars_state, "completed")
 	SteamLobby.SETTINGS_LOCKED = false
 	setup_game(singleplayer, data)
 	emit_signal("game_started")
@@ -849,8 +861,9 @@ func _start_ghost():
 		return
 	started_ghost_this_frame = true
 #	print("starting ghost" + str(randi()))
-	if !$"%GhostWaitTimer".is_stopped():
-		yield($"%GhostWaitTimer", "timeout")
+	var ghost_wait_timer = get_node_or_null("%GhostWaitTimer")
+	if ghost_wait_timer != null and !ghost_wait_timer.is_stopped():
+		yield(ghost_wait_timer, "timeout")
 		return
 	var can_restart = is_instance_valid(game) and is_instance_valid(ghost_game) and not ReplayManager.playback and $"%GhostButton".pressed and game.prediction_enabled and _ghost_rebuild_sig() == _ghost_built_sig and _ghost_built_tick == game.current_tick
 	stop_ghost()

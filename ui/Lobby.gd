@@ -78,7 +78,11 @@ func refresh_multiplayer(_index=null):
 	$"%ActivePlayers".clear()
 	$"%ConnectingLabel".show()
 	Network.setup_relay_multiplayer(get_server_address())
-	yield(Network.multiplayer_client, "connection_succeeded")
+	var client = Network.multiplayer_client
+	if not is_instance_valid(client):
+		$"%ConnectingLabel".hide()
+		return
+	yield(client, "connection_succeeded")
 	$"%ConnectingLabel".hide()
 	show()
 
@@ -126,7 +130,12 @@ func show():
 		$"%ServerList".disabled = true
 		$"%ServerList".text = "Steam Dojo"
 			
-		yield(Network.multiplayer_client, "connection_succeeded")
+		var client = Network.multiplayer_client
+		if not is_instance_valid(client):
+			$"%ConnectingLabel".hide()
+			host_button.disabled = false
+			return
+		yield(client, "connection_succeeded")
 		$"%ConnectingLabel".hide()
 		$"%RefreshTimer".start()
 		host_button.disabled = false

@@ -19,7 +19,9 @@ func _ready():
 		
 	if ModLoader.active:
 		_add_mod_options_menu()
-	yield(get_node("../.."), "ready")
+	var ready_target = get_node_or_null("../..")
+	if is_instance_valid(ready_target):
+		yield(ready_target, "ready")
 	call_deferred("late_init")
 
 

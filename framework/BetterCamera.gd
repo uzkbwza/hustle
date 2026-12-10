@@ -100,7 +100,8 @@ func bump(dir=Vector2(), amount=default_screenshake_amount, time=default_screens
 #	shake_tween.tween_property(self, "shake_amount", 0, time)
 	shake_tween.tween_property(offs, "amount", 0.0, time)
 #	tweens.append(shake_tween)
-	yield(shake_tween, "finished")
+	if is_instance_valid(shake_tween):
+		yield(shake_tween, "finished")
 	if !is_instance_valid(self):
 		return
 	shake_tween.kill()
