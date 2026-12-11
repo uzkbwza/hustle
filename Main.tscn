@@ -2932,6 +2932,16 @@ unique_name_in_owner = true
 hint_tooltip = "Enable vsync. Disable for reduced input latency."
 text = "enable vsync"
 
+[node name="TextureCapRow" type="HBoxContainer" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
+[node name="Label" type="Label" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer/TextureCapRow"]
+size_flags_horizontal = 3
+text = "mod texture size cap "
+
+[node name="TextureCapButton" type="OptionButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer/TextureCapRow"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+hint_tooltip = "Downscales oversized mod textures on load. Lower values use less memory."
+
 [node name="HSeparator3" type="HSeparator" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"][node name="ShowCommunityEventsButton" type="CheckButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
 unique_name_in_owner = true
 pressed = true

@@ -23,6 +23,12 @@ func _ready():
 	attach_global_toggle($"%LoadModListButton", "load_modlist_when_mods_disabled")
 	attach_global_toggle($"%ShowBorderArtButton", "show_border_art")
 	attach_global_toggle($"%AutoClearParticlesButton", "auto_clear_particles")
+
+	var cap_button = $"%TextureCapButton"
+	for cap_label in Global.TEXTURE_CAP_LABELS:
+		cap_button.add_item(cap_label)
+	cap_button.select(Global.texture_cap_index())
+	cap_button.connect("item_selected", self, "_on_texture_cap_selected")
 	
 	Global.connect("option_changed", self, "on_setting_changed")
 	
@@ -61,6 +67,7 @@ func _ui_elements() -> Array:
 	return [
 		$"%DisplayJump", $"%GameplayJump", $"%AudioJump", $"%HotkeysJump", $"%ProfileJump",
 		$"%FullscreenButton", $"%ShowBootUIButton", $"%CapFramerateButton", $"%VsyncButton",
+		$"%TextureCapButton",
 		$"%LoadModListButton",
 		$"%HitboxesButton", $"%ExtraInfoButton", $"%HealthCountButton",
 		$"%NextTurnHudButton", $"%ShowNextTurnOnCharsButton", $"%LastMoveIndicatorButton",
@@ -104,8 +111,13 @@ func on_setting_changed(option = "", value = null):
 			$"%LoadModListButton".set_pressed_no_signal(value)
 		"no_border_art":
 			$"%NoBorderArtButton".set_pressed_no_signal(value)
+		"texture_cap":
+			$"%TextureCapButton".select(Global.texture_cap_index(value))
 
 
 
 func set_global_setting(value, option):
 	Global.set(option, value)
+
+func _on_texture_cap_selected(index :int):
+	Global.set_texture_cap(Global.TEXTURE_CAP_OPTIONS[index])

@@ -40,6 +40,9 @@ var ghost_afterimages = true
 var fullscreen = false
 var cap_framerate = true
 var vsync = true
+const TEXTURE_CAP_OPTIONS = [0, 1024, 2048, 4096]
+const TEXTURE_CAP_LABELS = ["none", "1024", "2048", "4096"]
+var texture_cap = -1 setget set_texture_cap
 # Feature flag for the XY-plot hold-key-to-toggle-snap UX. false = always snap
 # (current shipping behavior, hides the related Hotkeys.XY_SNAP_OVERRIDE binding
 # and the "hold shift to snap" CheckButton). Flip to true to revive the toggle —
@@ -259,6 +262,8 @@ func _enter_tree():
 	var data = get_player_data()
 	for key in data.options:
 		set(key, data.options[key])
+	if texture_cap < 0:
+		texture_cap = get_default_texture_cap()
 #	music_enabled = data.options.music_enabled
 #	freeze_ghost_prediction = data.options.freeze_ghost_prediction
 #	ghost_afterimages = data.options.ghost_afterimages
@@ -312,6 +317,56 @@ func set_touch_readout_enabled(value :bool):
 func set_touch_readout_size(value :float):
 	touch_readout_size = value
 	emit_signal("option_changed", "touch_readout_size", value)
+
+func set_texture_cap(value :int):
+	texture_cap = int(value)
+	emit_signal("option_changed", "texture_cap", texture_cap)
+
+func texture_cap_index(value = null) -> int:
+	var cap = int(texture_cap if value == null else value)
+	var index = TEXTURE_CAP_OPTIONS.find(cap)
+	return index if index >= 0 else 0
+
+func get_default_texture_cap() -> int:
+	if not is_mobile_device:
+		return 0
+	return texture_cap_for_ram_kb(_read_total_ram_kb())
+
+func texture_cap_for_ram_kb(total_kb :int) -> int:
+	if total_kb <= 0:
+		return 2048
+	if total_kb < 4 * 1024 * 1024:
+		return 1024
+	if total_kb < 8 * 1024 * 1024:
+		return 2048
+	return 4096
+
+func _read_total_ram_kb() -> int:
+	var total_kb = _read_meminfo_kb("/proc/meminfo")
+	if total_kb > 0:
+		return total_kb
+	if OS.get_name() == "Android":
+		var out = []
+		var code = OS.execute("cat", ["/proc/meminfo"], true, out)
+		if code == 0 and out.size() > 0 and out[0] is String:
+			total_kb = _parse_memtotal_kb(out[0])
+	return total_kb
+
+func _read_meminfo_kb(path :String) -> int:
+	var f = File.new()
+	if f.open(path, File.READ) != OK:
+		return 0
+	var text = f.get_as_text()
+	f.close()
+	return _parse_memtotal_kb(text)
+
+func _parse_memtotal_kb(text :String) -> int:
+	for line in text.split("\n", false):
+		if line.begins_with("MemTotal:"):
+			var parts = line.split(" ", false)
+			if parts.size() >= 2:
+				return int(parts[1])
+	return 0
 
 
 
@@ -516,6 +571,7 @@ func save_options():
 			"fullscreen": fullscreen,
 			"cap_framerate": cap_framerate,
 			"vsync": vsync,
+			"texture_cap": texture_cap,
 			"xyplot_invert_snap": xyplot_invert_snap,
 			"quick_cast_hslider": quick_cast_hslider,
 			"quick_cast_xyplot": quick_cast_xyplot,
@@ -583,6 +639,7 @@ func get_default_player_data():
 			"fullscreen": false,
 			"cap_framerate": true,
 			"vsync": true,
+			"texture_cap": -1,
 			"xyplot_invert_snap": false,
 			"quick_cast_hslider": false,
 			"quick_cast_xyplot": true,

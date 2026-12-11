@@ -1047,14 +1047,25 @@ func _decode_texture_batch(decoder, batch, textures, threads):
 	for entry in batch:
 		files.append(entry[1])
 	var decoded = decoder.decode_stex(files, threads)
+	var cap = max(0, int(Global.texture_cap))
 	for i in decoded.size():
 		var d = decoded[i]
 		if d == null:
 			continue
 		var image = Image.new()
 		image.create_from_data(d[0], d[1], false, d[2], d[3])
+		var full_size = Vector2(d[0], d[1])
+		if cap > 0 and max(d[0], d[1]) > cap:
+			var w = d[0]
+			var h = d[1]
+			while max(w, h) > cap and min(w, h) > 1:
+				w = max(int(w / 2), 1)
+				h = max(int(h / 2), 1)
+				image.resize(w, h, Image.INTERPOLATE_NEAREST)
 		var texture = ImageTexture.new()
 		texture.create_from_image(image, d[4])
+		if image.get_width() != int(full_size.x) or image.get_height() != int(full_size.y):
+			texture.set_size_override(full_size)
 		texture.take_over_path(batch[i][0])
 		textures.append(texture)
 
