@@ -395,7 +395,8 @@ func copy_to(o: BaseObj):
 	o.aerial_attack_immune = aerial_attack_immune
 	o.grounded_attack_immune = grounded_attack_immune
 
-	chara.copy_to(o.chara)
+	if is_instance_valid(chara) and is_instance_valid(o.chara):
+		chara.copy_to(o.chara)
 	o.set_facing(get_facing_int())
 	# Explicit vel re-sync. Some states' _enter mutate cross-character chara
 	# state — e.g. StickyBombThrow._enter calls host.opponent.reset_momentum(),

@@ -262,8 +262,10 @@ func copy_to(game: Game):
 #	game.p2.set_pos(p2_pos.x, p2_pos.y)
 	game.CAMERA_PADDING = CAMERA_PADDING
 	game.current_tick = current_tick
-	p1.chara.copy_to(game.p1.chara)
-	p2.chara.copy_to(game.p2.chara)
+	if is_instance_valid(p1.chara) and is_instance_valid(game.p1.chara):
+		p1.chara.copy_to(game.p1.chara)
+	if is_instance_valid(p2.chara) and is_instance_valid(game.p2.chara):
+		p2.chara.copy_to(game.p2.chara)
 	game.p1.update_data()
 	game.p2.update_data()
 	p1.copy_to(game.p1)

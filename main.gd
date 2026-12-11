@@ -994,7 +994,7 @@ func _on_simulation_continue():
 
 func _on_ghost_speed_changed(_value):
 	if is_instance_valid(game):
-		_start_ghost()
+		call_deferred("_start_ghost")
 
 func _on_playback_requested():
 	ReplayManager.playback = true
