@@ -2363,7 +2363,7 @@ func _process(delta):
 		p2_debt_label.visible = false
 
 	if $"%VersionLabel".visible:
-		$"%VersionLabel".text = "version " + Global.VERSION
+		$"%VersionLabel".text = "version " + Global.VERSION + Global.HOTFIX
 
 	if Network.undo and Network.rematch_menu:
 		hide_rematch_menu()
