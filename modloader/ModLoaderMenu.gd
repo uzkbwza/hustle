@@ -288,7 +288,7 @@ func refresh_mod(_path):
 			var mod_name = metadata.name
 
 			# CHECK FOR MERGED MODS - skip if integrated into base game
-			if ModLoader.knownMergedModNames.has(mod_name):
+			if ModLoader.known_merged_mod_names.has(mod_name):
 				print("Skipping merged mod: " + mod_name + " (integrated into base game)")
 				continue
 

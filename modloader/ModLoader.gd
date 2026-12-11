@@ -37,14 +37,24 @@ var last_step_ms = 0
 # list of mods that have been historically merged with base game code
 # and now should display a warning about it
 # "metadata.name": "metadata.friendly_name"
-var knownMergedModNames = {
+var known_merged_mod_names = {
 	"char_loader": "Character Loader",
 	"soupModOptions": "Mod Options Menu",
 	"_tri_search_bar": "Better Character Select",
 }
-var hasMergedModInstalled = false
-var shownMergedModWarning = false
-var mergedModsDetected = {}
+var has_merged_mod_installed = false
+var shown_merged_mod_warning = false
+var merged_mods_detected = {}
+
+
+# TODO: this is a setup for a mod-conflict screen in a future commit
+var mod_conflicts_detected = {}
+
+enum ConflictReason {
+	MultipleModMains
+}
+
+
 
 var charFolders = []
 
@@ -116,7 +126,7 @@ func _init():
 	# warning, and let the options screen lock the toggle so the user has to
 	# consciously re-enable mods. The flag stays false until main.gd reaches
 	# the end of its _ready(), so a crash during this safeboot is noticed too.
-	if was_corrupted or !_modded_file.lastLaunchOk:
+	if !OS.is_debug_build() and (was_corrupted or !_modded_file.lastLaunchOk):
 		Global.mods_disabled_by_crash = true
 		_modded_file.modsEnabled = false
 		_write_modded_json(_modded_file)
@@ -277,13 +287,14 @@ func _init_mods():
 					if mod_identity == "":
 						mod_identity = modInfo[2].name
 					if seen_mod_dirs.has(mod_identity):
+						mod_conflicts_detected[mod_identity] = { 'reason':ConflictReason.MultipleModMains }
 						_boot_log("skipping duplicate mod package: " + modFSPath.get_file())
 						continue
 					seen_mod_dirs[mod_identity] = true
 					zips_by_name[modInfo[2].name] = modFSPath
-					if knownMergedModNames.has(metaRes[1].name):
-						mergedModsDetected[metaRes[1].name] = true
-						hasMergedModInstalled = true
+					if known_merged_mod_names.has(metaRes[1].name):
+						merged_mods_detected[metaRes[1].name] = true
+						has_merged_mod_installed = true
 						continue
 
 					all_mods.append(modInfo)
@@ -644,6 +655,9 @@ func _compareScriptPriority(a, b):
 
 func installScriptExtension(childScriptPath:String):
 	var childScript = ResourceLoader.load(childScriptPath)
+	if not (childScript is Script):
+		print("Unable to install missing script: ", childScriptPath)
+		return
 	# Force Godot to compile the script now.
 	# We need to do this here to ensure that the inheritance chain isz
 	# properly set up, and multiple mods can chain-extend the same

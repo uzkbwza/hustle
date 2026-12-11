@@ -13,9 +13,9 @@ func _ready():
 		_populate_mod_menu(menu)
 		_addMisingList()
 	
-	if ModLoader.hasMergedModInstalled and not ModLoader.shownMergedModWarning:
+	if ModLoader.has_merged_mod_installed and not ModLoader.shown_merged_mod_warning:
 		_add_merged_mod_warning()
-		ModLoader.shownMergedModWarning = true
+		ModLoader.shown_merged_mod_warning = true
 		
 	if ModLoader.active:
 		_add_mod_options_menu()
@@ -72,8 +72,8 @@ func _add_mod_options_menu():
 func _add_merged_mod_warning():
 	var container = load("res://modloader/MergedModAlert.tscn").instance()
 	$"%MainMenu".add_child(container)
-	for mod_name in ModLoader.mergedModsDetected:
-		var friendly_name = ModLoader.knownMergedModNames[mod_name]
+	for mod_name in ModLoader.merged_mods_detected:
+		var friendly_name = ModLoader.known_merged_mod_names[mod_name]
 		container.add_mod_name(friendly_name)
 
 

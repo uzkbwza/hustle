@@ -1,5 +1,9 @@
 extends Control
 
+# Debug constants
+# set to false if you need breakpoints in spots that are normally multi-threaded
+const CHAR_LOAD_THREAD = true
+
 var buttons = []
 
 signal match_ready(data)
@@ -314,8 +318,11 @@ func _on_network_match_locked_in(match_data):
 		Steam.setLobbyMemberData(SteamLobby.LOBBY_ID, "character", match_data.selected_characters[SteamLobby.PLAYER_SIDE].name)
 	if (loadThread != null):
 		loadThread.wait_to_finish()
-	loadThread = Thread.new()
-	loadThread.start(self, "net_async_loadOtherChar")
+	if CHAR_LOAD_THREAD:
+		loadThread = Thread.new()
+		loadThread.start(self, "net_async_loadOtherChar")
+	else:
+		net_async_loadOtherChar()
 
 
 
@@ -905,8 +912,11 @@ func start_char_load(index, hideName = false, button = null):
 			return
 		loadThread.wait_to_finish()
 	_load_worker_done = false
-	loadThread = Thread.new()
-	loadThread.start(self, "_load_queue_worker", null)
+	if CHAR_LOAD_THREAD:
+		loadThread = Thread.new()
+		loadThread.start(self, "_load_queue_worker", null)
+	else:
+		_load_queue_worker(null)
 
 func loads_settled():
 	return _load_queue.size() == 0 and _load_worker_done and _load_finishes_pending == 0
