@@ -846,8 +846,19 @@ func textureGet(imagePath): #Snippet by:
 	var err = image.load(imagePath)
 	if err != OK:
 		return 0
+	var full_size = Vector2(image.get_width(), image.get_height())
+	var cap = max(0, int(Global.texture_cap))
+	if cap > 0 and max(image.get_width(), image.get_height()) > cap:
+		var w = image.get_width()
+		var h = image.get_height()
+		while max(w, h) > cap and min(w, h) > 1:
+			w = max(int(w / 2), 1)
+			h = max(int(h / 2), 1)
+			image.resize(w, h, Image.INTERPOLATE_NEAREST)
 	var tex = ImageTexture.new()
 	tex.create_from_image(image, 0)
+	if image.get_width() != int(full_size.x) or image.get_height() != int(full_size.y):
+		tex.set_size_override(full_size)
 	return tex
 
 func loadSound(soundPath): # Just moved it over here so that it can be used by other people, even tho this only supports wav -Fleig

@@ -189,9 +189,8 @@ func refresh_characters_cache():
 		else:
 			characters_cache[char_name] = character
 		index += 1
-		if index % 4 == 0:
-			loading_progress = "Loading characters %d / %d" % [index, name_paths.size()]
-			yield(get_tree(), "idle_frame")
+		loading_progress = "Loading characters %d / %d" % [index, name_paths.size()]
+		yield(get_tree(), "idle_frame")
 	loading_progress = ""
 	for char_name in invalid_characters:
 		name_paths.erase(char_name)
@@ -559,6 +558,19 @@ func set_light_mode(on):
 
 func save_options_after_change(_option, _value):
 	call_deferred("save_options")
+
+
+var _options_save_queued = false
+
+func save_options_later():
+	if _options_save_queued:
+		return
+	_options_save_queued = true
+	call_deferred("_flush_options_save")
+
+func _flush_options_save():
+	_options_save_queued = false
+	save_options()
 
 
 func save_options():

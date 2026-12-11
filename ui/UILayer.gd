@@ -881,31 +881,19 @@ func _find_nudgeable_at(pos: Vector2):
 	for root in [p1_action_buttons, p2_action_buttons]:
 		if not is_instance_valid(root):
 			continue
-		for t in _collect_nudgeables(root, []):
-			if not t.is_visible_in_tree():
+		var stack = [[root, 0]]
+		while not stack.empty():
+			var entry = stack.pop_back()
+			var node = entry[0]
+			var depth = entry[1]
+			if node is CanvasItem and not node.is_visible_in_tree():
 				continue
-			if not t.get_global_rect().has_point(pos):
-				continue
-			var d = _tree_depth(t)
-			if d > best_depth:
-				best_depth = d
-				best = t
+			if depth > best_depth and (node is XYPlot or _is_horiz_slider(node)) and node.get_global_rect().has_point(pos):
+				best = node
+				best_depth = depth
+			for c in node.get_children():
+				stack.append([c, depth + 1])
 	return best
-
-func _collect_nudgeables(node, out):
-	for c in node.get_children():
-		if c is XYPlot or _is_horiz_slider(c):
-			out.append(c)
-		_collect_nudgeables(c, out)
-	return out
-
-func _tree_depth(node):
-	var d = 0
-	var n = node
-	while n.get_parent() != null:
-		d += 1
-		n = n.get_parent()
-	return d
 
 
 func should_open_mod_warning_window():
@@ -950,7 +938,7 @@ func _on_master_slider_changed(value):
 	$"%OptionsSoundPlayer".stream = load("res://sound/ui/button_hover3.wav")
 	$"%OptionsSoundPlayer".play()
 	Global.master_value = value
-	Global.save_options()
+	Global.save_options_later()
 
 func _on_fx_slider_changed(value):
 	AudioServer.set_bus_volume_db(1, linear2db(value))
@@ -958,7 +946,7 @@ func _on_fx_slider_changed(value):
 	$"%OptionsSoundPlayer".stream = load("res://sound/common/explosion2.wav")
 	$"%OptionsSoundPlayer".play()
 	Global.fx_value = value
-	Global.save_options()
+	Global.save_options_later()
 
 func _on_ui_slider_changed(value):
 	AudioServer.set_bus_volume_db(2, linear2db(value))
@@ -966,7 +954,7 @@ func _on_ui_slider_changed(value):
 	$"%OptionsSoundPlayer".stream = load("res://sound/ui/button_hover3.wav")
 	$"%OptionsSoundPlayer".play()
 	Global.ui_value = value
-	Global.save_options()
+	Global.save_options_later()
 
 func _on_music_slider_changed(value):
 	AudioServer.set_bus_volume_db(3, linear2db(value))
@@ -974,7 +962,7 @@ func _on_music_slider_changed(value):
 	$"%OptionsSoundPlayer".stream = load("res://sound/ui/button_hover3.wav")
 	$"%OptionsSoundPlayer".play()
 	Global.music_value = value
-	Global.save_options()
+	Global.save_options_later()
 
 func _on_custom_name_changed(text):
 	Global.custom_name = text
@@ -983,7 +971,7 @@ func _on_custom_name_changed(text):
 	# them having to re-open the legacy lobby.
 	if text != "":
 		Network.player_name = text
-	Global.save_options()
+	Global.save_options_later()
 
 func _on_custom_name_reset_pressed():
 	$"%CustomName".text = ""
@@ -1113,8 +1101,8 @@ func show_main_menu():
 		mod_list.show()
 
 func _on_view_replays_button_pressed():
-	load_replays()
 	hide_main_menu()
+	call_deferred("load_replays")
 
 func _on_forfeit_button_pressed():
 	if is_instance_valid(game) and !game.game_finished:

@@ -446,6 +446,8 @@ func init(singleplayer=true):
 			button.connect("mouse_entered", self, "_on_button_mouse_entered", [button])
 		$ButtonSoundPlayer.add_container($"%CharacterButtonContainer")
 		$ButtonSoundPlayer.setup()
+	if !buttonsToLoad.empty():
+		_buttons_dirty = true
 	if !buttons.empty():
 		_on_button_mouse_entered(buttons[0])
 
@@ -630,6 +632,14 @@ func go():
 		emit_signal("match_ready", get_match_data())
 	hide()
 
+func _exit_tree():
+	if loadThread2 != null:
+		loadThread2.wait_to_finish()
+		loadThread2 = null
+	if loadThread != null:
+		loadThread.wait_to_finish()
+		loadThread = null
+
 func _process(delta):
 	if loadThread2 != null and _mods_finished:
 		_join_mod_thread()
@@ -637,28 +647,26 @@ func _process(delta):
 	if !loaded_mods:
 		return
 
+	# update network lists
+	if !updatedNetworkLists:
+		net_updateModLists()
+		updatedNetworkLists = true
+
+	if _Global.isSteamGame:
+		Network.multiplayer_host = Network.steam_isHost
+
+	if !is_visible_in_tree():
+		buffer_go = false
+		enable_online_go = false
+		return
+
+	if (_buttons_dirty and !_create_buttons_queued):
+		_create_buttons_queued = true
+		createdButtons = true
+		call_deferred("createButtons")
+
 	# new version code thing
 #	Global.VERSION = _Global.ogVersion.split("Modded")[0] + "CL-" + clVersion
-
-	# check if custom character buttons haven't been created yet and if they haven't then create them
-	var makeButtons = false
-	var curButtons = bttContainer.get_children()
-
-	var isThereCustoms = false
-	var bNames = []
-	for b in curButtons:
-		if isCustomChar(b.text):
-			makeButtons = true
-			break
-		elif !(b.text in Global.name_paths.keys()):
-			isThereCustoms = true
-			break
-	if (!isThereCustoms):
-		makeButtons = true
-	
-	if (makeButtons):
-		call_deferred("createButtons")
-		createdButtons = true
 
 	var btts = bttContainer.get_children()
 	
@@ -667,13 +675,15 @@ func _process(delta):
 		btt_disableTimer -= delta * 60
 		btt_disableTimer = max(btt_disableTimer, 0)
 
+	_refresh_char_availability()
+
 	for j in len(btts):
 		var b = btts[j]
 		if (!b.is_visible()):
 			continue
 
 		# disable chars that opponent doesnt have
-		if (!net_isCharacterAvailable(b.name)):
+		if (!_char_is_available_cached(b.name)):
 			b.disabled = true
 
 	var connected = SteamLobby.connected()
@@ -693,11 +703,6 @@ func _process(delta):
 	
 	$"%QuitButton".disabled = currentlyLoading
 
-	# update network lists
-	if !updatedNetworkLists:
-		net_updateModLists()
-		updatedNetworkLists = true
-
 	# loading label thing, waits like 3 seconds to start dissapearing
 	loadingLabel.text = loadingText
 
@@ -711,14 +716,12 @@ func _process(delta):
 			if (loadingLabel.percent_visible - delta * 4 <= 0):
 				retract_loaded = false
 				loadingLabel.percent_visible = 0
-	
-	if _Global.isSteamGame:
-		Network.multiplayer_host = Network.steam_isHost
 
 	# this buffer go thing is done bc if the go() function is called inside of a thread the game doesn't load correctly
 	if (buffer_go):
 		if loadThread != null:
 			loadThread.wait_to_finish()
+			loadThread = null
 		buffer_go = false
 		go()
 
@@ -825,12 +828,13 @@ func addCustomChar(_name, _charPath, _bttName = ""):
 	while !loaded_mods:
 		yield(get_tree(), "idle_frame")
 	update_fighter_vars(_name, _charPath, _bttName)
-	if !(curFighter in name_to_folder.keys()): # prevent duplicates
+	if !name_to_folder.has(curFighter): # prevent duplicates
 		buttonsToLoad.append([_name, _charPath, _bttName])
 		charList.append([_name, _charPath, _bttName])
 		name_to_folder[curFighter] = curModFolder
 		name_to_index[curFighter] = len(charList) - 1
 		ModLoader.add_character_folder(curModFolder)
+		_buttons_dirty = true
 
 
 func addCharButton(_name, _charPath, _bttName = ""):
@@ -1148,6 +1152,9 @@ func buffer_select(button):
 
 # as of update 3.3, this function gets called on _process. hopefully in the future this can be added onto another init function
 func createButtons():
+	_buttons_dirty = false
+	_create_buttons_queued = false
+	updatedNetworkLists = false
 	# in case there's no custom characters installed
 	if (len(buttonsToLoad)) == 0:
 		_Global.default_chars = len(bttContainer.get_children())
@@ -1158,7 +1165,7 @@ func createButtons():
 	var prevCharNames = [] # to prevent duplicates
 
 	for child in prevBtts:
-		if (!isCustomChar(child.text) and !(child.text in prevCharNames)):
+		if (!isCustomChar(child.name) and !isCustomChar(child.text) and !(child.text in prevCharNames)):
 			prevChars.append([child.character_scene, child.text])
 			prevCharNames.append(child.text)
 		child.free()
@@ -1199,6 +1206,8 @@ func createButtons():
 # variables to be used on _process
 var updatedNetworkLists = false
 var createdButtons = false
+var _buttons_dirty = false
+var _create_buttons_queued = false
 
 var buffer_go = false
 
@@ -1217,8 +1226,19 @@ func on_searched(text):
 func textureGet(imagePath):
 	var image = Image.new()
 	if image.load(imagePath) == OK:
+		var full_size = Vector2(image.get_width(), image.get_height())
+		var cap = max(0, int(Global.texture_cap))
+		if cap > 0 and max(image.get_width(), image.get_height()) > cap:
+			var w = image.get_width()
+			var h = image.get_height()
+			while max(w, h) > cap and min(w, h) > 1:
+				w = max(int(w / 2), 1)
+				h = max(int(h / 2), 1)
+				image.resize(w, h, Image.INTERPOLATE_NEAREST)
 		var tex = ImageTexture.new()
 		tex.create_from_image(image, 0)
+		if image.get_width() != int(full_size.x) or image.get_height() != int(full_size.y):
+			tex.set_size_override(full_size)
 		return tex
 	if ResourceLoader.exists(imagePath):
 		var imported = load(imagePath)
@@ -1344,26 +1364,68 @@ func net_loadReplayChars(_replayChars):
 		yield(get_tree(), "idle_frame")
 	yield(get_tree(), "idle_frame")
 
-func net_isCharacterAvailable(_charName):
+var _avail_ready = false
+var _avail_p1 = []
+var _avail_p2 = []
+var _avail_p1_folders = {}
+var _avail_p2_folders = {}
+var _avail_singleplayer = false
+var _avail_lobby_id = 0
+var _avail_lobby_charloader = false
+var _avail_multiplayer = false
+var _avail_steam = false
+var _avail_charloader = false
+
+func _folders_for_char_hashes(hashes):
+	var folders = {}
+	for h in hashes:
+		if hash_folders.has(h):
+			for f in hash_folders[h]:
+				folders[f] = true
+		elif hash_to_folder.has(h):
+			folders[hash_to_folder[h]] = true
+	return folders
+
+func _refresh_char_availability():
+	if (_avail_ready
+			and _avail_singleplayer == singleplayer
+			and _avail_lobby_id == SteamLobby.LOBBY_ID
+			and _avail_lobby_charloader == SteamLobby.LOBBY_CHARLOADER_ENABLED
+			and _avail_multiplayer == Network.multiplayer_active
+			and _avail_steam == Network.steam
+			and _avail_charloader == Network.charloader_enabled
+			and _avail_p1 == Network.player1_chars
+			and _avail_p2 == Network.player2_chars):
+		return
+	_avail_ready = true
+	_avail_singleplayer = singleplayer
+	_avail_lobby_id = SteamLobby.LOBBY_ID
+	_avail_lobby_charloader = SteamLobby.LOBBY_CHARLOADER_ENABLED
+	_avail_multiplayer = Network.multiplayer_active
+	_avail_steam = Network.steam
+	_avail_charloader = Network.charloader_enabled
+	_avail_p1 = Network.player1_chars.duplicate()
+	_avail_p2 = Network.player2_chars.duplicate()
+	_avail_p1_folders = _folders_for_char_hashes(_avail_p1)
+	_avail_p2_folders = _folders_for_char_hashes(_avail_p2)
+
+func _char_is_available_cached(_charName):
 	var custom = isCustomChar(_charName)
 	if custom and !SteamLobby.LOBBY_CHARLOADER_ENABLED and SteamLobby.LOBBY_ID != 0:
-		return false 
+		return false
 	if custom and Network.multiplayer_active and !Network.steam and !Network.charloader_enabled:
 		return false
-	if (!singleplayer and custom and (Network.player1_chars != [] or Network.player2_chars != [])):
-		var foundIt1 = false
-		var foundIt2 = false
-		for m in Network.player1_chars:
-			if _hash_has_folder(m, name_to_folder[_charName]):
-				foundIt1 = true
-				break
-		for m in Network.player2_chars:
-			if _hash_has_folder(m, name_to_folder[_charName]):
-				foundIt2 = true
-				break
-		if (!foundIt1 or !foundIt2):
+	if (!singleplayer and custom and (_avail_p1.size() > 0 or _avail_p2.size() > 0)):
+		var folder = name_to_folder.get(_charName)
+		if folder == null:
+			return false
+		if !_avail_p1_folders.has(folder) or !_avail_p2_folders.has(folder):
 			return false
 	return true
+
+func net_isCharacterAvailable(_charName):
+	_refresh_char_availability()
+	return _char_is_available_cached(_charName)
 
 func net_sendPacket(name):
 	if (_Global.isSteamGame):
