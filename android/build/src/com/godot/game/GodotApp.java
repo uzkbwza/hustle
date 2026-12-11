@@ -104,22 +104,31 @@ public class GodotApp extends FullScreenGodotApp {
 	}
 
 	private void migrateUserData() {
-		File destination = resolveDataRoot();
+		final File destination = resolveDataRoot();
 		if (destination == null) {
 			return;
 		}
-		File marker = new File(destination, ".migrated");
+		final File marker = new File(destination, ".migrated");
 		if (marker.exists()) {
 			return;
 		}
-		File previousExternal = getExternalFilesDir(DATA_DIR_NAME);
-		if (previousExternal != null && !previousExternal.equals(destination)) {
-			copyDirectory(previousExternal, destination);
-		}
-		File internal = super.getFilesDir();
-		if (internal != null && !internal.equals(destination)) {
-			copyDirectory(internal, destination);
-		}
+		final File previousExternal = getExternalFilesDir(DATA_DIR_NAME);
+		final File internal = super.getFilesDir();
+		copySmallTopLevelFiles(previousExternal, destination);
+		copySmallTopLevelFiles(internal, destination);
+		Thread thread = new Thread(new Runnable() {
+			@Override
+			public void run() {
+				copyDirectory(previousExternal, destination);
+				copyDirectory(internal, destination);
+				writeMigrationMarker(marker);
+			}
+		}, "hustle-userdata");
+		thread.setDaemon(true);
+		thread.start();
+	}
+
+	private void writeMigrationMarker(File marker) {
 		try {
 			if (!marker.exists()) {
 				marker.createNewFile();
@@ -129,7 +138,29 @@ public class GodotApp extends FullScreenGodotApp {
 		}
 	}
 
+	private void copySmallTopLevelFiles(File source, File destination) {
+		if (source == null || destination == null || source.equals(destination)) {
+			return;
+		}
+		File[] files = source.listFiles();
+		if (files == null || (!destination.isDirectory() && !destination.mkdirs())) {
+			return;
+		}
+		for (File file : files) {
+			if (!file.isFile() || file.length() > 4 * 1024 * 1024) {
+				continue;
+			}
+			File target = new File(destination, file.getName());
+			if (!target.exists()) {
+				copyFile(file, target);
+			}
+		}
+	}
+
 	private void copyDirectory(File source, File destination) {
+		if (source == null || destination == null || source.equals(destination)) {
+			return;
+		}
 		File[] files = source.listFiles();
 		if (files == null || (!destination.isDirectory() && !destination.mkdirs())) {
 			return;
@@ -149,16 +180,20 @@ public class GodotApp extends FullScreenGodotApp {
 		if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
 			return;
 		}
+		File temp = new File(parent, destination.getName() + ".migrating");
 		FileInputStream input = null;
 		FileOutputStream output = null;
+		boolean copied = false;
 		try {
 			input = new FileInputStream(source);
-			output = new FileOutputStream(destination);
+			output = new FileOutputStream(temp);
 			byte[] buffer = new byte[8192];
 			int length;
 			while ((length = input.read(buffer)) > 0) {
 				output.write(buffer, 0, length);
 			}
+			output.flush();
+			copied = true;
 		} catch (IOException e) {
 			Log.w(TAG, "Could not migrate " + source, e);
 		} finally {
@@ -174,6 +209,9 @@ public class GodotApp extends FullScreenGodotApp {
 				} catch (IOException ignored) {
 				}
 			}
+		}
+		if (!copied || destination.exists() || !temp.renameTo(destination)) {
+			temp.delete();
 		}
 	}
 
