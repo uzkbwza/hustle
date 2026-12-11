@@ -31,9 +31,11 @@ func _input(event: InputEvent):
 			_raise_if_topmost(event.position)
 			if _can_drag_at(event.position):
 				drag_position = get_global_mouse_position() - rect_global_position
+				get_tree().set_input_as_handled()
 		else:
 			if drag_position != null:
 				_remember_origin()
+				get_tree().set_input_as_handled()
 			drag_position = null
 	elif event is InputEventScreenTouch:
 		if event.pressed:
@@ -41,16 +43,19 @@ func _input(event: InputEvent):
 			if _touch_id == -1 and _can_drag_at(event.position):
 				_touch_id = event.index
 				drag_position = event.position - rect_global_position
+				get_tree().set_input_as_handled()
 		elif event.index == _touch_id:
 			_touch_id = -1
 			if drag_position != null:
 				_remember_origin()
+				get_tree().set_input_as_handled()
 			drag_position = null
 	elif event is InputEventMouseMotion and drag_position != null:
 		if event.button_mask & BUTTON_MASK_LEFT:
 			rect_global_position = get_global_mouse_position() - drag_position
 			snap_to_boundaries()
 			_user_origin = rect_global_position
+			get_tree().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		if event.index == _touch_id:
 			rect_global_position = event.position - drag_position
@@ -86,7 +91,18 @@ func _can_drag_at(pos: Vector2) -> bool:
 		return false
 	if _topmost_at(pos) != self:
 		return false
+	if _nested_window_at(self, pos):
+		return false
 	return _interactive_at(self, pos) == null
+
+
+func _nested_window_at(root, pos: Vector2) -> bool:
+	for child in root.get_children():
+		if child.is_in_group("ui_window") and child.is_visible_in_tree() and child.get_global_rect().has_point(pos):
+			return true
+		if _nested_window_at(child, pos):
+			return true
+	return false
 
 func _interactive_at(root, pos):
 	if not (root is Control) or not root.is_visible_in_tree():

@@ -593,32 +593,39 @@ func _begin_drag(pos):
 func _resolve_drag_scroll():
 	_drag_pending = false
 	var pos = _drag_start
-	var sc = _find_scroll_at(pos)
+	var targets = _drag_targets_at(pos)
+	var sc = targets[0]
 	if sc == null or _on_scrollbar(sc, pos) or _interactive_at(sc, pos) != null:
 		_drag_scroll = null
 		return
-	var window = _draggable_window_at(pos)
+	var window = targets[1]
 	if window != null and window._can_drag_at(pos):
 		_drag_scroll = null
 		return
 	_drag_scroll = sc
 
-func _draggable_window_at(pos):
+func _drag_targets_at(pos):
+	var scroll = null
+	var scroll_depth = -1
+	var window = null
+	var window_depth = -1
 	var stack = [[get_tree().root, 0]]
-	var best = null
-	var best_depth = -1
 	while not stack.empty():
 		var item = stack.pop_back()
 		var node = item[0]
 		var depth = item[1]
 		if node is CanvasItem and not node.is_visible_in_tree():
 			continue
-		if node is Window and not node.static_ and node.get_global_rect().has_point(pos) and depth >= best_depth:
-			best = node
-			best_depth = depth
+		if node is ScrollContainer:
+			if depth > scroll_depth and node.get_global_rect().has_point(pos):
+				scroll = node
+				scroll_depth = depth
+		elif node is Window and not node.static_ and depth >= window_depth and node.get_global_rect().has_point(pos):
+			window = node
+			window_depth = depth
 		for child in node.get_children():
 			stack.append([child, depth + 1])
-	return best
+	return [scroll, window]
 
 func _interactive_at(root, pos):
 	if not (root is Control) or not root.is_visible_in_tree():
@@ -700,21 +707,3 @@ func _reset_drag():
 	_drag_scroll = null
 	_drag_active = false
 	_drag_pending = false
-
-func _find_scroll_at(pos):
-	var best = null
-	var best_depth = -1
-	var stack = [[get_tree().root, 0]]
-	while not stack.empty():
-		var entry = stack.pop_back()
-		var node = entry[0]
-		var depth = entry[1]
-		if node is CanvasItem and not node.is_visible_in_tree():
-			continue
-		if node is ScrollContainer:
-			if node.get_global_rect().has_point(pos) and depth > best_depth:
-				best = node
-				best_depth = depth
-		for child in node.get_children():
-			stack.append([child, depth + 1])
-	return best
