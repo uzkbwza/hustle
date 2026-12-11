@@ -9,8 +9,7 @@ func _ready():
 #		#_addModList()
 #		#_addMisingList()
 	if _should_build_modlist():
-		var menu = _add_modlist()
-		_populate_mod_menu(menu)
+		_add_modlist()
 		_addMisingList()
 	
 	if ModLoader.has_merged_mod_installed and not ModLoader.shown_merged_mod_warning:
@@ -75,15 +74,6 @@ func _add_merged_mod_warning():
 	for mod_name in ModLoader.merged_mods_detected:
 		var friendly_name = ModLoader.known_merged_mod_names[mod_name]
 		container.add_mod_name(friendly_name)
-
-
-
-#Calls function from ModLoaderMenu.gd to populate list of mods
-func _populate_mod_menu(menu):
-	if ModLoader.active:
-		for mod in ModLoader.all_mods:
-			menu.add_mod(mod)
-	menu.file_manager._restore_current_state()
 
 
 
@@ -188,27 +178,20 @@ func _addModToggle(moddedState):
 	var modToggleBtn = $"%ModToggle"
 	modToggleBtn.pressed = moddedState
 	modToggleBtn.connect("pressed", self, "_toggle_mods_active", [modToggleBtn])
+	if not ModLoader.is_connected("mods_enabled_changed", self, "_on_mods_enabled_changed"):
+		ModLoader.connect("mods_enabled_changed", self, "_on_mods_enabled_changed")
 
 
 
 #needed
 func _toggle_mods_active(btn):
-	var modded_state := {"modsEnabled": true, "lastLaunchOk": true}
-	
-	var file = File.new()
-	if file.file_exists("user://modded.json"):
-		if file.open("user://modded.json", File.READ) == OK:
-			var parsed = JSON.parse(file.get_as_text())
-			file.close()
-			if parsed.error == OK and typeof(parsed.result) == TYPE_DICTIONARY:
-				modded_state = parsed.result
-	
-	modded_state["modsEnabled"] = btn.pressed
-	
-	var out = File.new()
-	if out.open("user://modded.json", File.WRITE) == OK:
-		out.store_string(JSON.print(modded_state, "  "))
-		out.close()
+	ModLoader.set_mods_enabled(btn.pressed)
+
+
+func _on_mods_enabled_changed(enabled):
+	var btn = get_node_or_null("%ModToggle")
+	if is_instance_valid(btn):
+		btn.set_pressed_no_signal(enabled)
 
 
 

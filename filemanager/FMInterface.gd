@@ -358,6 +358,7 @@ func _restore_current_state() -> void:
 		return
 	if not data.empty():
 		_request_apply(data)
+	_refresh_lists_menu()
 
 
 func _highlight_selected_in_dropdown() -> void:

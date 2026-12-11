@@ -50,6 +50,10 @@ func _ready():
 	$"%AllOnButton".connect("pressed", self, "_on_mod_all_toggled", [true])
 	$"%AllOffButton".connect("pressed", self, "_on_mod_all_toggled", [false])
 	$"%OpenFileManager".connect("toggled", self, "_open_file_manager")
+	$"%ModsEnabled".connect("toggled", self, "_on_mods_enabled_toggled")
+	$"%ModsEnabled".set_pressed_no_signal(ModLoader.active)
+	if not ModLoader.is_connected("mods_enabled_changed", self, "_on_mods_enabled_changed"):
+		ModLoader.connect("mods_enabled_changed", self, "_on_mods_enabled_changed")
 
 	Global.connect("mobile_ui_changed", self, "adjust_ui")
 	adjust_ui(Global.mobile_ui)
@@ -67,6 +71,7 @@ func _ready():
 		$VBoxContainer/Panel/HBoxContainer/WorkshopButton,
 		$VBoxContainer/Panel/HBoxContainer/WorkshopUploader,
 		$VBoxContainer/Panel/HBoxContainer/PlayerDataFolder,
+		$"%ModsEnabled",
 	])
 
 	_setup_file_manager()
@@ -146,6 +151,7 @@ func _prebuild_list():
 	_sort_mod_buttons()
 	_prebuilding = false
 	_prebuilt = true
+	file_manager._restore_current_state()
 
 
 func _scan_new_and_missing():
@@ -455,6 +461,13 @@ func _credits_clicked():
 	credits.show()
 	credits.raise()
 
+
+func _on_mods_enabled_toggled(pressed: bool) -> void:
+	ModLoader.set_mods_enabled(pressed)
+
+func _on_mods_enabled_changed(enabled: bool) -> void:
+	$"%ModsEnabled".set_pressed_no_signal(enabled)
+
 func _close_clicked():
 	hide()
 	if current_mod:
@@ -651,7 +664,6 @@ func generateButton(text_gen, _is_button = true, _h_size_flag: int = 3, _v_size_
 	_button.text = text_gen
 	_button.flat = true
 	_button.set("mouse_default_cursor_shape", 2) #CURSOR_POINTING_HAND
-	_button.set("custom_colors/font_color_hover", Color(100.0, 0.2, 0.23, 1.0))
 	_button.set_h_size_flags(_h_size_flag)
 	_button.set_v_size_flags(_v_size_flag)
 	_button.add_color_override("font_color", Color("ffffff"))

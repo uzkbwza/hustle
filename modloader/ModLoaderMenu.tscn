@@ -8,9 +8,9 @@
 
 [node name="Window" instance=ExtResource( 1 )]
 visible = false
-margin_left = -237.5
+margin_left = -260.0
 margin_top = -130.0
-margin_right = 237.5
+margin_right = 260.0
 margin_bottom = 130.0
 script = ExtResource( 2 )
 
@@ -49,12 +49,12 @@ margin_right = 48.0
 margin_bottom = 32.0
 rect_min_size = Vector2( 48, 0 )
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "Close"
 
 [node name="HBoxContainer" type="HBoxContainer" parent="VBoxContainer/TitleBar" index="2"]
+anchor_right = 1.0
 margin_left = 49.0
-margin_right = 473.0
+margin_right = -1.0
 margin_bottom = 32.0
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -80,7 +80,6 @@ margin_left = 206.0
 margin_right = 334.0
 margin_bottom = 32.0
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "Open Importer & Manager"
 __meta__ = {
 "_editor_description_": ""
@@ -92,7 +91,6 @@ margin_left = 335.0
 margin_right = 424.0
 margin_bottom = 32.0
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "Open Mods Folder"
 __meta__ = {
 "_editor_description_": ""
@@ -168,7 +166,6 @@ margin_right = 64.0
 margin_bottom = 12.0
 rect_min_size = Vector2( 64, 0 )
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "Sort: Date"
 
 [node name="SortInvert" type="CheckButton" parent="VBoxContainer/FMRow" index="1"]
@@ -178,7 +175,6 @@ margin_right = 145.0
 margin_bottom = 12.0
 rect_min_size = Vector2( 80, 0 )
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "Invert"
 
 [node name="AllOnButton" type="Button" parent="VBoxContainer/FMRow" index="2"]
@@ -188,7 +184,6 @@ margin_right = 199.0
 margin_bottom = 12.0
 rect_min_size = Vector2( 53, 0 )
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "all on"
 
 [node name="AllOffButton" type="Button" parent="VBoxContainer/FMRow" index="3"]
@@ -198,7 +193,6 @@ margin_right = 253.0
 margin_bottom = 12.0
 rect_min_size = Vector2( 53, 0 )
 size_flags_vertical = 3
-custom_colors/font_color_hover = Color( 1, 0.2, 0.231373, 1 )
 text = "all off"
 
 [node name="Panel" type="Panel" parent="VBoxContainer" index="3"]
@@ -244,6 +238,16 @@ margin_bottom = 32.0
 size_flags_horizontal = 3
 hint_tooltip = "Copies your player data folder path to the clipboard."
 text = "Player Data Folder"
+
+[node name="ModsEnabled" type="CheckButton" parent="VBoxContainer/Panel/HBoxContainer" index="4"]
+unique_name_in_owner = true
+margin_left = 474.0
+margin_right = 548.0
+margin_bottom = 32.0
+size_flags_horizontal = 3
+custom_colors/font_color = Color( 0.396078, 0.901961, 1, 1 )
+hint_tooltip = "Takes effect the next time you start the game."
+text = "enable mods (must restart)"
 
 [node name="ButtonSoundPlayer" parent="." index="2" instance=ExtResource( 4 )]
 button_containers = [ NodePath("../VBoxContainer/TitleBar"), NodePath("../VBoxContainer/Contents/HBoxContainer/ScrollContainer/Mods"), NodePath("../VBoxContainer/Contents/HBoxContainer/ModInfoContainer/TabContainer/Mod Info"), NodePath("../VBoxContainer/Panel/HBoxContainer"), NodePath("../VBoxContainer/FMRow") ]

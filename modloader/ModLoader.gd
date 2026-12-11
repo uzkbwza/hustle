@@ -1,6 +1,8 @@
 extends Node
 # MODLOADER V1.1
 
+signal mods_enabled_changed(enabled)
+
 const CL_VERSION = "4.1.0"
 const WORKSHOP_STORE := preload("res://modloader/modio/WorkshopStore.gd")
 const GDUNZIP := preload("res://modloader/gdunzip/gdunzip.gd")
@@ -81,6 +83,17 @@ func _write_modded_json(data: Dictionary) -> void:
 		dir.remove("user://modded.json")
 	if dir.rename(tmp_path, "user://modded.json") != OK:
 		push_warning("ModLoader: failed to commit user://modded.json")
+
+
+func set_mods_enabled(enabled: bool) -> void:
+	var data = _parse_json_dict(_read_modded_json_text())
+	if data == null:
+		data = {"modsEnabled": enabled, "lastLaunchOk": true}
+	data["modsEnabled"] = enabled
+	if enabled:
+		data["lastLaunchOk"] = true
+	_write_modded_json(data)
+	emit_signal("mods_enabled_changed", enabled)
 
 
 func _init():
