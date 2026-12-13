@@ -13,7 +13,22 @@ const SELECT_SFX_TRIM_DB = -10.0
 # currently unused, planned for use
 var swap_sides = false
 
+var active_banners = { 1:null, 2:null }
 
+# swaps that side's banner for a mod's scene, setting it null puts the default back
+func show_custom_banner(id, scene):
+	if is_instance_valid(active_banners[id]):
+		active_banners[id].queue_free()
+	active_banners[id] = null
+	var side = $LeftOffset if id == 1 else $RightOffset
+	side.visible = scene == null
+	if scene == null:
+		return
+	var banner = scene.instance()
+	add_child(banner)
+	if id == 2:
+		banner.mirror()
+	active_banners[id] = banner
 
 func _ready():
 	for player_id in sfx_nodes:
@@ -38,7 +53,9 @@ func reset():
 		for node in sfx_nodes[player_id]:
 			node.stop()
 			node.get_node("Timer").stop()
-
+	# these 2 calls sets both side banners to their vanilla default
+	show_custom_banner(1, null)
+	show_custom_banner(2, null)
 
 
 func apply_visibility_setting():
@@ -48,14 +65,20 @@ func animate_reveal(id :int):
 	if not Global.show_selection_art:
 		return
 	var anim_player = $"%LeftAnimPlayer" if id == 1 else $"%RightAnimPlayer"
-	anim_player.play("reveal")
+	if is_instance_valid(active_banners[id]):
+		active_banners[id].animate_reveal(id) # checks to see if there is a scene, if so, call its func
+	else:
+		anim_player.play("reveal") # if not, just play the default banner
 	BorderManager.set_border_color(id, BorderManager.dark_color)
 
 
 
 func animate_unreveal(id :int):
 	var anim_player = $"%LeftAnimPlayer" if id == 1 else $"%RightAnimPlayer"
-	anim_player.play("RESET")
+	if is_instance_valid(active_banners[id]):
+		active_banners[id].animate_unreveal(id)
+	else:
+		anim_player.play("RESET")
 	BorderManager.set_border_color(id, BorderManager.menu_color)
 
 
@@ -64,7 +87,10 @@ func animate_load_started(id :int):
 	if not Global.show_selection_art:
 		return
 	var anim_player = $"%LeftLoadingAnimPlayer" if id == 1 else $"%RightLoadingAnimPlayer"
-	anim_player.play("loop")
+	if is_instance_valid(active_banners[id]):
+		active_banners[id].animate_load_started(id)
+	else:
+		anim_player.play("loop")
 
 
 
@@ -72,7 +98,10 @@ func animate_load_done(id :int):
 	if not Global.show_selection_art:
 		return
 	var anim_player = $"%LeftLoadingAnimPlayer" if id == 1 else $"%RightLoadingAnimPlayer"
-	anim_player.play("load_done")
+	if is_instance_valid(active_banners[id]):
+		active_banners[id].animate_load_done(id)
+	else:
+		anim_player.play("load_done")
 
 
 
