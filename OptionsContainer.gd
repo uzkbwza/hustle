@@ -26,7 +26,7 @@ func _ready():
 
 	var cap_button = $"%TextureCapButton"
 	for cap_label in Global.TEXTURE_CAP_LABELS:
-		cap_button.add_item(cap_label)
+		cap_button.add_item(cap_label + " (must restart)")
 	cap_button.select(Global.texture_cap_index())
 	cap_button.connect("item_selected", self, "_on_texture_cap_selected")
 	
