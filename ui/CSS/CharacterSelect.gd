@@ -1,6 +1,11 @@
 extends Control
 
+# Debug constants
+# set to false if you need breakpoints in spots that are normally multi-threaded
+const CHAR_LOAD_THREAD = true
+
 var buttons = []
+var _pending_texture_cap_button = null
 
 signal match_ready(data)
 signal opened()
@@ -104,12 +109,17 @@ func _ready():
 #	$"%ShowSettingsButton".connect("toggled", self, "_on_show_settings_toggled")
 	$"%QuitButton".connect("pressed", self, "quit")
 	$"%ChatButton".connect("pressed", self, "_on_chat_button_pressed")
+	var cap_warning = $"%TextureCapWarning"
+	cap_warning.find_node("KeepButton", true, false).connect("pressed", self, "_on_texture_cap_keep")
+	cap_warning.find_node("UncapButton", true, false).connect("pressed", self, "_on_texture_cap_uncap")
 	if UIManager.is_connected("swiped_back", self, "_on_swiped_back"):
 		UIManager.disconnect("swiped_back", self, "_on_swiped_back")
 	UIManager.connect("swiped_back", self, "_on_swiped_back")
+	if not Global.is_connected("option_changed", self, "_on_global_option_changed"):
+		Global.connect("option_changed", self, "_on_global_option_changed")
 	Network.connect("character_selected", self, "_on_network_character_selected")
 	UIManager.register_menu(self, [
-		$"%QuitButton",$"%GameSettingsPanelContainer",
+		$"%QuitButton",$"%GameSettingsPanelContainer",$"%TextureCapWarning",
 	])
 	Network.connect("match_locked_in", self, "_on_network_match_locked_in")
 	if not SteamLobby.is_connected("css_packet_received", self, "_on_css_packet_received"):
@@ -140,6 +150,8 @@ func _ready():
 	importWarningLabel = createLabel("", "ImportWarning", 4, 332)
 	importWarningLabel.modulate = Color(1, 0.45, 0.35)
 	importWarningLabel.rect_min_size = Vector2(632, 0)
+	move_child($"%TextureCapDim", get_child_count() - 1)
+	move_child($"%TextureCapWarning", get_child_count() - 1)
 	
 	# get all of the modsses
 	_Global.css_instance = self
@@ -314,8 +326,11 @@ func _on_network_match_locked_in(match_data):
 		Steam.setLobbyMemberData(SteamLobby.LOBBY_ID, "character", match_data.selected_characters[SteamLobby.PLAYER_SIDE].name)
 	if (loadThread != null):
 		loadThread.wait_to_finish()
-	loadThread = Thread.new()
-	loadThread.start(self, "net_async_loadOtherChar")
+	if CHAR_LOAD_THREAD:
+		loadThread = Thread.new()
+		loadThread.start(self, "net_async_loadOtherChar")
+	else:
+		net_async_loadOtherChar()
 
 
 
@@ -439,6 +454,8 @@ func init(singleplayer=true):
 			button.connect("mouse_entered", self, "_on_button_mouse_entered", [button])
 		$ButtonSoundPlayer.add_container($"%CharacterButtonContainer")
 		$ButtonSoundPlayer.setup()
+	if !buttonsToLoad.empty():
+		_buttons_dirty = true
 	if !buttons.empty():
 		_on_button_mouse_entered(buttons[0])
 
@@ -542,6 +559,9 @@ func _on_button_pressed(button):
 	if btt_disableTimer > 0 or currentlyLoading:
 		button.set_pressed_no_signal(false)
 		return
+	_select_character(button)
+
+func _select_character(button):
 	#var miss = []
 	$SelectionArt.show_custom_banner(current_player, load(custom_banners[button.name]) if custom_banners.has(button.name) else null)
 	$SelectionArt.animate_reveal(current_player)
@@ -559,7 +579,50 @@ func _on_button_pressed(button):
 	for button in buttons:
 		button.set_pressed_no_signal(false)
 
+func _select_loaded_character(button):
+	buffer_select(button)
+	loadingText = getCharName(button.name) + " Loaded"
 
+
+
+func _show_texture_cap_warning():
+	var warning = $"%TextureCapWarning"
+	warning.find_node("Message", true, false).text = "This character's textures are bigger than your texture size cap (" + str(Global.texture_cap) + "), so they were shrunk down to save memory. They might look compressed.\n\nYou can turn the cap off here and adjust it in the options menu for this and future characters, but the change takes effect after you restart the game."
+	$"%TextureCapDim".show()
+	warning.show()
+
+func _close_texture_cap_warning():
+	$"%TextureCapDim".hide()
+	$"%TextureCapWarning".hide()
+
+func _on_texture_cap_keep():
+	var button = _pending_texture_cap_button
+	_pending_texture_cap_button = null
+	if button != null and is_instance_valid(button):
+		button.set_meta("texture_cap_kept", true)
+	_close_texture_cap_warning()
+	if button != null and is_instance_valid(button):
+		_select_loaded_character(button)
+
+func _on_texture_cap_uncap():
+	Global.set_texture_cap(0)
+	var button = _pending_texture_cap_button
+	_pending_texture_cap_button = null
+	_close_texture_cap_warning()
+	if button != null and is_instance_valid(button):
+		_select_loaded_character(button)
+
+func _on_global_option_changed(option, _value):
+	if option == "texture_cap":
+		_clear_texture_cap_warnings()
+
+func _clear_texture_cap_warnings():
+	for button in bttContainer.get_children():
+		if button.has_meta("texture_cap_kept"):
+			button.remove_meta("texture_cap_kept")
+
+func _should_warn_texture_cap(button, capped):
+	return Global.texture_cap > 0 and capped and not button.has_meta("texture_cap_kept")
 
 func _on_swiped_back():
 	for path in ["%P1Display/MenuLayer/StyleMenu", "%P1Display/MenuLayer/RandomMenu", "%P2Display/MenuLayer/StyleMenu", "%P2Display/MenuLayer/RandomMenu"]:
@@ -624,6 +687,14 @@ func go():
 		emit_signal("match_ready", get_match_data())
 	hide()
 
+func _exit_tree():
+	if loadThread2 != null:
+		loadThread2.wait_to_finish()
+		loadThread2 = null
+	if loadThread != null:
+		loadThread.wait_to_finish()
+		loadThread = null
+
 func _process(delta):
 	if loadThread2 != null and _mods_finished:
 		_join_mod_thread()
@@ -631,28 +702,26 @@ func _process(delta):
 	if !loaded_mods:
 		return
 
+	# update network lists
+	if !updatedNetworkLists:
+		net_updateModLists()
+		updatedNetworkLists = true
+
+	if _Global.isSteamGame:
+		Network.multiplayer_host = Network.steam_isHost
+
+	if !is_visible_in_tree():
+		buffer_go = false
+		enable_online_go = false
+		return
+
+	if (_buttons_dirty and !_create_buttons_queued):
+		_create_buttons_queued = true
+		createdButtons = true
+		call_deferred("createButtons")
+
 	# new version code thing
 #	Global.VERSION = _Global.ogVersion.split("Modded")[0] + "CL-" + clVersion
-
-	# check if custom character buttons haven't been created yet and if they haven't then create them
-	var makeButtons = false
-	var curButtons = bttContainer.get_children()
-
-	var isThereCustoms = false
-	var bNames = []
-	for b in curButtons:
-		if isCustomChar(b.text):
-			makeButtons = true
-			break
-		elif !(b.text in Global.name_paths.keys()):
-			isThereCustoms = true
-			break
-	if (!isThereCustoms):
-		makeButtons = true
-	
-	if (makeButtons):
-		call_deferred("createButtons")
-		createdButtons = true
 
 	var btts = bttContainer.get_children()
 	
@@ -661,13 +730,15 @@ func _process(delta):
 		btt_disableTimer -= delta * 60
 		btt_disableTimer = max(btt_disableTimer, 0)
 
+	_refresh_char_availability()
+
 	for j in len(btts):
 		var b = btts[j]
 		if (!b.is_visible()):
 			continue
 
 		# disable chars that opponent doesnt have
-		if (!net_isCharacterAvailable(b.name)):
+		if (!_char_is_available_cached(b.name)):
 			b.disabled = true
 
 	var connected = SteamLobby.connected()
@@ -687,11 +758,6 @@ func _process(delta):
 	
 	$"%QuitButton".disabled = currentlyLoading
 
-	# update network lists
-	if !updatedNetworkLists:
-		net_updateModLists()
-		updatedNetworkLists = true
-
 	# loading label thing, waits like 3 seconds to start dissapearing
 	loadingLabel.text = loadingText
 
@@ -705,14 +771,12 @@ func _process(delta):
 			if (loadingLabel.percent_visible - delta * 4 <= 0):
 				retract_loaded = false
 				loadingLabel.percent_visible = 0
-	
-	if _Global.isSteamGame:
-		Network.multiplayer_host = Network.steam_isHost
 
 	# this buffer go thing is done bc if the go() function is called inside of a thread the game doesn't load correctly
 	if (buffer_go):
 		if loadThread != null:
 			loadThread.wait_to_finish()
+			loadThread = null
 		buffer_go = false
 		go()
 
@@ -819,12 +883,13 @@ func addCustomChar(_name, _charPath, _bttName = ""):
 	while !loaded_mods:
 		yield(get_tree(), "idle_frame")
 	update_fighter_vars(_name, _charPath, _bttName)
-	if !(curFighter in name_to_folder.keys()): # prevent duplicates
+	if !name_to_folder.has(curFighter): # prevent duplicates
 		buttonsToLoad.append([_name, _charPath, _bttName])
 		charList.append([_name, _charPath, _bttName])
 		name_to_folder[curFighter] = curModFolder
 		name_to_index[curFighter] = len(charList) - 1
 		ModLoader.add_character_folder(curModFolder)
+		_buttons_dirty = true
 
 
 func addCharButton(_name, _charPath, _bttName = ""):
@@ -858,6 +923,7 @@ func addCharButton(_name, _charPath, _bttName = ""):
 # missing files can either be .png.import/.wav.import files or missing audio files in the .import folder, given that currently there's only support for .wav conversion
 func loadListChar(index, hideName = false): # hide name parameter is for online, to not reveal the other player's choice
 	currentlyLoading = true
+	_loaded_char_capped = false
 	var _name = charList[index][0]
 	var _charPath = charList[index][1]
 	var _bttName = charList[index][2]
@@ -883,7 +949,8 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 		loadingLabel_stop()
 		return miss
 
-	var _textures = _preload_textures(_charPath, curModFolder)
+	var preloaded = _preload_textures(_charPath, curModFolder)
+	_loaded_char_capped = preloaded.capped
 	_loaded_char_packed = load(_charPath)
 	_loaded_char_path = _charPath
 	if _loaded_char_packed == null:
@@ -895,6 +962,7 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 
 var _loaded_char_packed = null
 var _loaded_char_path = ""
+var _loaded_char_capped = false
 var _load_queue = []
 var _load_worker_done = true
 var _load_finishes_pending = 0
@@ -906,8 +974,11 @@ func start_char_load(index, hideName = false, button = null):
 			return
 		loadThread.wait_to_finish()
 	_load_worker_done = false
-	loadThread = Thread.new()
-	loadThread.start(self, "_load_queue_worker", null)
+	if CHAR_LOAD_THREAD:
+		loadThread = Thread.new()
+		loadThread.start(self, "_load_queue_worker", null)
+	else:
+		_load_queue_worker(null)
 
 func loads_settled():
 	return _load_queue.size() == 0 and _load_worker_done and _load_finishes_pending == 0
@@ -922,13 +993,14 @@ func _load_queue_worker(_unused):
 			_load_worker_done = false
 		var job = _load_queue.pop_front()
 		var miss = loadListChar(job[0], job[1])
+		var capped = _loaded_char_capped
 		var loaded_scene = null
 		if miss == []:
 			loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 		_load_finishes_pending += 1
-		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter)
+		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter, capped)
 
-func _finish_char_load(button, miss, loaded_scene, char_path, fighter):
+func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = false):
 	if button != null:
 		_on_button_mouse_entered(button)
 	_update_import_warning()
@@ -942,8 +1014,11 @@ func _finish_char_load(button, miss, loaded_scene, char_path, fighter):
 			loadedChars.append(fighter)
 			Global.name_paths[fighter] = char_path
 		if button != null:
-			buffer_select(button)
-			loadingText = getCharName(button.name) + " Loaded"
+			if _should_warn_texture_cap(button, capped):
+				_pending_texture_cap_button = button
+				_show_texture_cap_warning()
+			else:
+				_select_loaded_character(button)
 	loadingLabel_vanish()
 	currentlyLoading = false
 	_load_finishes_pending -= 1
@@ -974,10 +1049,10 @@ const AudioImport = preload("res://modloader/AudioImport.gd")
 
 func _preload_textures(scene_path, mod_folder):
 	if TextureDecoder == null:
-		return []
+		return {"textures": [], "capped": false}
 	var decoder = TextureDecoder.new()
 	if typeof(decoder) != TYPE_OBJECT or decoder == null:
-		return []
+		return {"textures": [], "capped": false}
 
 	var pngs = []
 	var seen = {scene_path: true}
@@ -997,6 +1072,7 @@ func _preload_textures(scene_path, mod_folder):
 	var max_batch = TEXTURE_BATCH_BYTES_MOBILE if Global.is_mobile_device else TEXTURE_BATCH_BYTES
 	var threads = int(clamp(OS.get_processor_count() - 1, 1, TEXTURE_THREADS_MOBILE if Global.is_mobile_device else TEXTURE_THREADS))
 	var textures = []
+	var capped = false
 	var batch = []
 	var batch_bytes = 0
 	for png in pngs:
@@ -1025,29 +1101,45 @@ func _preload_textures(scene_path, mod_folder):
 		batch.append([png, stex])
 		batch_bytes += (stex[4] | stex[5] << 8) * (stex[8] | stex[9] << 8) * 4
 		if batch_bytes >= max_batch:
-			_decode_texture_batch(decoder, batch, textures, threads)
+			if _decode_texture_batch(decoder, batch, textures, threads):
+				capped = true
 			batch = []
 			batch_bytes = 0
-	_decode_texture_batch(decoder, batch, textures, threads)
-	return textures
+	if _decode_texture_batch(decoder, batch, textures, threads):
+		capped = true
+	return {"textures": textures, "capped": capped}
 
 func _decode_texture_batch(decoder, batch, textures, threads):
 	if batch.empty():
-		return
+		return false
 	var files = []
 	for entry in batch:
 		files.append(entry[1])
 	var decoded = decoder.decode_stex(files, threads)
+	var cap = max(0, int(Global.texture_cap))
+	var capped = false
 	for i in decoded.size():
 		var d = decoded[i]
 		if d == null:
 			continue
 		var image = Image.new()
 		image.create_from_data(d[0], d[1], false, d[2], d[3])
+		var full_size = Vector2(d[0], d[1])
+		if cap > 0 and max(d[0], d[1]) > cap:
+			var w = d[0]
+			var h = d[1]
+			while max(w, h) > cap and min(w, h) > 1:
+				w = max(int(w / 2), 1)
+				h = max(int(h / 2), 1)
+				image.resize(w, h, Image.INTERPOLATE_NEAREST)
+			capped = true
 		var texture = ImageTexture.new()
 		texture.create_from_image(image, d[4])
+		if image.get_width() != int(full_size.x) or image.get_height() != int(full_size.y):
+			texture.set_size_override(full_size)
 		texture.take_over_path(batch[i][0])
 		textures.append(texture)
+	return capped
 
 ## Button functions ##
 
@@ -1128,6 +1220,9 @@ func buffer_select(button):
 
 # as of update 3.3, this function gets called on _process. hopefully in the future this can be added onto another init function
 func createButtons():
+	_buttons_dirty = false
+	_create_buttons_queued = false
+	updatedNetworkLists = false
 	# in case there's no custom characters installed
 	if (len(buttonsToLoad)) == 0:
 		_Global.default_chars = len(bttContainer.get_children())
@@ -1138,7 +1233,7 @@ func createButtons():
 	var prevCharNames = [] # to prevent duplicates
 
 	for child in prevBtts:
-		if (!isCustomChar(child.text) and !(child.text in prevCharNames)):
+		if (!isCustomChar(child.name) and !isCustomChar(child.text) and !(child.text in prevCharNames)):
 			prevChars.append([child.character_scene, child.text])
 			prevCharNames.append(child.text)
 		child.free()
@@ -1179,6 +1274,8 @@ func createButtons():
 # variables to be used on _process
 var updatedNetworkLists = false
 var createdButtons = false
+var _buttons_dirty = false
+var _create_buttons_queued = false
 
 var buffer_go = false
 
@@ -1197,8 +1294,19 @@ func on_searched(text):
 func textureGet(imagePath):
 	var image = Image.new()
 	if image.load(imagePath) == OK:
+		var full_size = Vector2(image.get_width(), image.get_height())
+		var cap = max(0, int(Global.texture_cap))
+		if cap > 0 and max(image.get_width(), image.get_height()) > cap:
+			var w = image.get_width()
+			var h = image.get_height()
+			while max(w, h) > cap and min(w, h) > 1:
+				w = max(int(w / 2), 1)
+				h = max(int(h / 2), 1)
+				image.resize(w, h, Image.INTERPOLATE_NEAREST)
 		var tex = ImageTexture.new()
 		tex.create_from_image(image, 0)
+		if image.get_width() != int(full_size.x) or image.get_height() != int(full_size.y):
+			tex.set_size_override(full_size)
 		return tex
 	if ResourceLoader.exists(imagePath):
 		var imported = load(imagePath)
@@ -1324,26 +1432,68 @@ func net_loadReplayChars(_replayChars):
 		yield(get_tree(), "idle_frame")
 	yield(get_tree(), "idle_frame")
 
-func net_isCharacterAvailable(_charName):
+var _avail_ready = false
+var _avail_p1 = []
+var _avail_p2 = []
+var _avail_p1_folders = {}
+var _avail_p2_folders = {}
+var _avail_singleplayer = false
+var _avail_lobby_id = 0
+var _avail_lobby_charloader = false
+var _avail_multiplayer = false
+var _avail_steam = false
+var _avail_charloader = false
+
+func _folders_for_char_hashes(hashes):
+	var folders = {}
+	for h in hashes:
+		if hash_folders.has(h):
+			for f in hash_folders[h]:
+				folders[f] = true
+		elif hash_to_folder.has(h):
+			folders[hash_to_folder[h]] = true
+	return folders
+
+func _refresh_char_availability():
+	if (_avail_ready
+			and _avail_singleplayer == singleplayer
+			and _avail_lobby_id == SteamLobby.LOBBY_ID
+			and _avail_lobby_charloader == SteamLobby.LOBBY_CHARLOADER_ENABLED
+			and _avail_multiplayer == Network.multiplayer_active
+			and _avail_steam == Network.steam
+			and _avail_charloader == Network.charloader_enabled
+			and _avail_p1 == Network.player1_chars
+			and _avail_p2 == Network.player2_chars):
+		return
+	_avail_ready = true
+	_avail_singleplayer = singleplayer
+	_avail_lobby_id = SteamLobby.LOBBY_ID
+	_avail_lobby_charloader = SteamLobby.LOBBY_CHARLOADER_ENABLED
+	_avail_multiplayer = Network.multiplayer_active
+	_avail_steam = Network.steam
+	_avail_charloader = Network.charloader_enabled
+	_avail_p1 = Network.player1_chars.duplicate()
+	_avail_p2 = Network.player2_chars.duplicate()
+	_avail_p1_folders = _folders_for_char_hashes(_avail_p1)
+	_avail_p2_folders = _folders_for_char_hashes(_avail_p2)
+
+func _char_is_available_cached(_charName):
 	var custom = isCustomChar(_charName)
 	if custom and !SteamLobby.LOBBY_CHARLOADER_ENABLED and SteamLobby.LOBBY_ID != 0:
-		return false 
+		return false
 	if custom and Network.multiplayer_active and !Network.steam and !Network.charloader_enabled:
 		return false
-	if (!singleplayer and custom and (Network.player1_chars != [] or Network.player2_chars != [])):
-		var foundIt1 = false
-		var foundIt2 = false
-		for m in Network.player1_chars:
-			if _hash_has_folder(m, name_to_folder[_charName]):
-				foundIt1 = true
-				break
-		for m in Network.player2_chars:
-			if _hash_has_folder(m, name_to_folder[_charName]):
-				foundIt2 = true
-				break
-		if (!foundIt1 or !foundIt2):
+	if (!singleplayer and custom and (_avail_p1.size() > 0 or _avail_p2.size() > 0)):
+		var folder = name_to_folder.get(_charName)
+		if folder == null:
+			return false
+		if !_avail_p1_folders.has(folder) or !_avail_p2_folders.has(folder):
 			return false
 	return true
+
+func net_isCharacterAvailable(_charName):
+	_refresh_char_availability()
+	return _char_is_available_cached(_charName)
 
 func net_sendPacket(name):
 	if (_Global.isSteamGame):
