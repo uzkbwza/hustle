@@ -5,6 +5,7 @@ extends Control
 const CHAR_LOAD_THREAD = true
 
 var buttons = []
+var _pending_texture_cap_button = null
 
 signal match_ready(data)
 signal opened()
@@ -108,12 +109,17 @@ func _ready():
 #	$"%ShowSettingsButton".connect("toggled", self, "_on_show_settings_toggled")
 	$"%QuitButton".connect("pressed", self, "quit")
 	$"%ChatButton".connect("pressed", self, "_on_chat_button_pressed")
+	var cap_warning = $"%TextureCapWarning"
+	cap_warning.find_node("KeepButton", true, false).connect("pressed", self, "_on_texture_cap_keep")
+	cap_warning.find_node("UncapButton", true, false).connect("pressed", self, "_on_texture_cap_uncap")
 	if UIManager.is_connected("swiped_back", self, "_on_swiped_back"):
 		UIManager.disconnect("swiped_back", self, "_on_swiped_back")
 	UIManager.connect("swiped_back", self, "_on_swiped_back")
+	if not Global.is_connected("option_changed", self, "_on_global_option_changed"):
+		Global.connect("option_changed", self, "_on_global_option_changed")
 	Network.connect("character_selected", self, "_on_network_character_selected")
 	UIManager.register_menu(self, [
-		$"%QuitButton",$"%GameSettingsPanelContainer",
+		$"%QuitButton",$"%GameSettingsPanelContainer",$"%TextureCapWarning",
 	])
 	Network.connect("match_locked_in", self, "_on_network_match_locked_in")
 	if not SteamLobby.is_connected("css_packet_received", self, "_on_css_packet_received"):
@@ -144,6 +150,8 @@ func _ready():
 	importWarningLabel = createLabel("", "ImportWarning", 4, 332)
 	importWarningLabel.modulate = Color(1, 0.45, 0.35)
 	importWarningLabel.rect_min_size = Vector2(632, 0)
+	move_child($"%TextureCapDim", get_child_count() - 1)
+	move_child($"%TextureCapWarning", get_child_count() - 1)
 	
 	# get all of the modsses
 	_Global.css_instance = self
@@ -551,6 +559,9 @@ func _on_button_pressed(button):
 	if btt_disableTimer > 0 or currentlyLoading:
 		button.set_pressed_no_signal(false)
 		return
+	_select_character(button)
+
+func _select_character(button):
 	#var miss = []
 	$SelectionArt.animate_reveal(current_player)
 	$SelectionArt.animate_load_started(current_player)
@@ -567,7 +578,50 @@ func _on_button_pressed(button):
 	for button in buttons:
 		button.set_pressed_no_signal(false)
 
+func _select_loaded_character(button):
+	buffer_select(button)
+	loadingText = getCharName(button.name) + " Loaded"
 
+
+
+func _show_texture_cap_warning():
+	var warning = $"%TextureCapWarning"
+	warning.find_node("Message", true, false).text = "This character's textures are bigger than your texture size cap (" + str(Global.texture_cap) + "), so they were shrunk down to save memory. They might look compressed.\n\nYou can turn the cap off here and adjust it in the options menu for this and future characters, but the change takes effect after you restart the game."
+	$"%TextureCapDim".show()
+	warning.show()
+
+func _close_texture_cap_warning():
+	$"%TextureCapDim".hide()
+	$"%TextureCapWarning".hide()
+
+func _on_texture_cap_keep():
+	var button = _pending_texture_cap_button
+	_pending_texture_cap_button = null
+	if button != null and is_instance_valid(button):
+		button.set_meta("texture_cap_kept", true)
+	_close_texture_cap_warning()
+	if button != null and is_instance_valid(button):
+		_select_loaded_character(button)
+
+func _on_texture_cap_uncap():
+	Global.set_texture_cap(0)
+	var button = _pending_texture_cap_button
+	_pending_texture_cap_button = null
+	_close_texture_cap_warning()
+	if button != null and is_instance_valid(button):
+		_select_loaded_character(button)
+
+func _on_global_option_changed(option, _value):
+	if option == "texture_cap":
+		_clear_texture_cap_warnings()
+
+func _clear_texture_cap_warnings():
+	for button in bttContainer.get_children():
+		if button.has_meta("texture_cap_kept"):
+			button.remove_meta("texture_cap_kept")
+
+func _should_warn_texture_cap(button, capped):
+	return Global.texture_cap > 0 and capped and not button.has_meta("texture_cap_kept")
 
 func _on_swiped_back():
 	for path in ["%P1Display/MenuLayer/StyleMenu", "%P1Display/MenuLayer/RandomMenu", "%P2Display/MenuLayer/StyleMenu", "%P2Display/MenuLayer/RandomMenu"]:
@@ -868,6 +922,7 @@ func addCharButton(_name, _charPath, _bttName = ""):
 # missing files can either be .png.import/.wav.import files or missing audio files in the .import folder, given that currently there's only support for .wav conversion
 func loadListChar(index, hideName = false): # hide name parameter is for online, to not reveal the other player's choice
 	currentlyLoading = true
+	_loaded_char_capped = false
 	var _name = charList[index][0]
 	var _charPath = charList[index][1]
 	var _bttName = charList[index][2]
@@ -893,7 +948,8 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 		loadingLabel_stop()
 		return miss
 
-	var _textures = _preload_textures(_charPath, curModFolder)
+	var preloaded = _preload_textures(_charPath, curModFolder)
+	_loaded_char_capped = preloaded.capped
 	_loaded_char_packed = load(_charPath)
 	_loaded_char_path = _charPath
 	if _loaded_char_packed == null:
@@ -905,6 +961,7 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 
 var _loaded_char_packed = null
 var _loaded_char_path = ""
+var _loaded_char_capped = false
 var _load_queue = []
 var _load_worker_done = true
 var _load_finishes_pending = 0
@@ -935,13 +992,14 @@ func _load_queue_worker(_unused):
 			_load_worker_done = false
 		var job = _load_queue.pop_front()
 		var miss = loadListChar(job[0], job[1])
+		var capped = _loaded_char_capped
 		var loaded_scene = null
 		if miss == []:
 			loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 		_load_finishes_pending += 1
-		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter)
+		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter, capped)
 
-func _finish_char_load(button, miss, loaded_scene, char_path, fighter):
+func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = false):
 	if button != null:
 		_on_button_mouse_entered(button)
 	_update_import_warning()
@@ -955,8 +1013,11 @@ func _finish_char_load(button, miss, loaded_scene, char_path, fighter):
 			loadedChars.append(fighter)
 			Global.name_paths[fighter] = char_path
 		if button != null:
-			buffer_select(button)
-			loadingText = getCharName(button.name) + " Loaded"
+			if _should_warn_texture_cap(button, capped):
+				_pending_texture_cap_button = button
+				_show_texture_cap_warning()
+			else:
+				_select_loaded_character(button)
 	loadingLabel_vanish()
 	currentlyLoading = false
 	_load_finishes_pending -= 1
@@ -987,10 +1048,10 @@ const AudioImport = preload("res://modloader/AudioImport.gd")
 
 func _preload_textures(scene_path, mod_folder):
 	if TextureDecoder == null:
-		return []
+		return {"textures": [], "capped": false}
 	var decoder = TextureDecoder.new()
 	if typeof(decoder) != TYPE_OBJECT or decoder == null:
-		return []
+		return {"textures": [], "capped": false}
 
 	var pngs = []
 	var seen = {scene_path: true}
@@ -1010,6 +1071,7 @@ func _preload_textures(scene_path, mod_folder):
 	var max_batch = TEXTURE_BATCH_BYTES_MOBILE if Global.is_mobile_device else TEXTURE_BATCH_BYTES
 	var threads = int(clamp(OS.get_processor_count() - 1, 1, TEXTURE_THREADS_MOBILE if Global.is_mobile_device else TEXTURE_THREADS))
 	var textures = []
+	var capped = false
 	var batch = []
 	var batch_bytes = 0
 	for png in pngs:
@@ -1038,20 +1100,23 @@ func _preload_textures(scene_path, mod_folder):
 		batch.append([png, stex])
 		batch_bytes += (stex[4] | stex[5] << 8) * (stex[8] | stex[9] << 8) * 4
 		if batch_bytes >= max_batch:
-			_decode_texture_batch(decoder, batch, textures, threads)
+			if _decode_texture_batch(decoder, batch, textures, threads):
+				capped = true
 			batch = []
 			batch_bytes = 0
-	_decode_texture_batch(decoder, batch, textures, threads)
-	return textures
+	if _decode_texture_batch(decoder, batch, textures, threads):
+		capped = true
+	return {"textures": textures, "capped": capped}
 
 func _decode_texture_batch(decoder, batch, textures, threads):
 	if batch.empty():
-		return
+		return false
 	var files = []
 	for entry in batch:
 		files.append(entry[1])
 	var decoded = decoder.decode_stex(files, threads)
 	var cap = max(0, int(Global.texture_cap))
+	var capped = false
 	for i in decoded.size():
 		var d = decoded[i]
 		if d == null:
@@ -1066,12 +1131,14 @@ func _decode_texture_batch(decoder, batch, textures, threads):
 				w = max(int(w / 2), 1)
 				h = max(int(h / 2), 1)
 				image.resize(w, h, Image.INTERPOLATE_NEAREST)
+			capped = true
 		var texture = ImageTexture.new()
 		texture.create_from_image(image, d[4])
 		if image.get_width() != int(full_size.x) or image.get_height() != int(full_size.y):
 			texture.set_size_override(full_size)
 		texture.take_over_path(batch[i][0])
 		textures.append(texture)
+	return capped
 
 ## Button functions ##
 
