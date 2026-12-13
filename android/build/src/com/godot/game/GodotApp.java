@@ -31,7 +31,9 @@
 package com.godot.game;
 
 import org.godotengine.godot.FullScreenGodotApp;
+import org.godotengine.godot.Godot;
 
+import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
@@ -43,6 +45,7 @@ import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Locale;
 
 /**
  * Template activity for Godot Android custom builds.
@@ -51,6 +54,18 @@ import java.lang.reflect.Proxy;
 public class GodotApp extends FullScreenGodotApp {
 	private static final String TAG = "GodotApp";
 	private static final String DATA_DIR_NAME = "YourOnlyMoveIsHUSTLE";
+
+	private static final String FORCE_GLES2_FILE = "force_gles2";
+	private static final String FORCE_GLES3_FILE = "force_gles3";
+
+	private static final String[] GLES3_BROKEN_MODEL_PREFIXES = {
+			"25028rn03",
+			"25028pc03",
+	};
+	private static final String[] GLES3_BROKEN_CODENAMES = {
+			"serenity",
+	};
+	private static final String GLES3_BROKEN_MARKET_NAME_PREFIX = "redmi a5";
 
 	private Object backInvokedCallback;
 	private File dataRoot;
@@ -213,6 +228,83 @@ public class GodotApp extends FullScreenGodotApp {
 		if (!copied || destination.exists() || !temp.renameTo(destination)) {
 			temp.delete();
 		}
+	}
+
+	@Override
+	protected Godot initGodotInstance() {
+		return new CompatGodot();
+	}
+
+	public static class CompatGodot extends Godot {
+		private Boolean forceGles2;
+
+		@Override
+		public int getGLESVersionCode() {
+			if (shouldForceGles2()) {
+				Log.i(TAG, "Forcing GLES2 renderer on " + describeDevice());
+				return 0x00020000;
+			}
+			return super.getGLESVersionCode();
+		}
+
+		private boolean shouldForceGles2() {
+			if (forceGles2 != null) {
+				return forceGles2;
+			}
+			boolean result = isKnownGles3BrokenDevice();
+			Context context = getContext();
+			if (context == null) {
+				return result;
+			}
+			if (context instanceof GodotApp) {
+				File dataDir = ((GodotApp) context).resolveDataRoot();
+				if (dataDir != null) {
+					if (new File(dataDir, FORCE_GLES2_FILE).isFile()) {
+						Log.i(TAG, "GLES2 forced by " + FORCE_GLES2_FILE);
+						result = true;
+					} else if (new File(dataDir, FORCE_GLES3_FILE).isFile()) {
+						Log.i(TAG, "GLES3 forced by " + FORCE_GLES3_FILE);
+						result = false;
+					}
+				}
+			}
+			forceGles2 = result;
+			return result;
+		}
+	}
+
+	private static boolean isKnownGles3BrokenDevice() {
+		String model = normalize(Build.MODEL);
+		for (String prefix : GLES3_BROKEN_MODEL_PREFIXES) {
+			if (model.startsWith(prefix)) {
+				return true;
+			}
+		}
+		if (model.startsWith(GLES3_BROKEN_MARKET_NAME_PREFIX)) {
+			return true;
+		}
+		return matchesCodename(Build.DEVICE) || matchesCodename(Build.BOARD)
+				|| matchesCodename(Build.HARDWARE) || matchesCodename(Build.PRODUCT);
+	}
+
+	private static boolean matchesCodename(String value) {
+		String normalized = normalize(value);
+		for (String codename : GLES3_BROKEN_CODENAMES) {
+			if (normalized.equals(codename) || normalized.startsWith(codename + "_")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String normalize(String value) {
+		return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+	}
+
+	private static String describeDevice() {
+		return Build.MANUFACTURER + " " + Build.MODEL + " (device=" + Build.DEVICE
+				+ ", product=" + Build.PRODUCT + ", hardware=" + Build.HARDWARE
+				+ ", sdk=" + Build.VERSION.SDK_INT + ")";
 	}
 
 	private void registerBackInvokedCallback() {

@@ -545,6 +545,7 @@ ModOverride="*res://ModOverride.gd"
 BorderManager="*res://bordermanager/BorderManager.tscn"
 UIManager="*res://UIManager.gd"
 ModIOAuth="*res://modloader/modio/ModIOAuth.gd"
+RenderCompat="*res://RenderCompat.gd"
 
 [debug]
 
