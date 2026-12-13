@@ -8,6 +8,8 @@ var init = false
 var loaded_formats = []
 var selected_format = ""
 var _received_settings := {}
+var _received_settings_lobby := 0
+var _last_multiplayer_timer_mode := "default"
 # Snapshotted at the very top of _ready, before any code or signals can mutate
 # the panel's nodes. Picking "default" in the dropdown re-applies these scene
 # values regardless of what's on disk — saving over default.gameformat doesn't
@@ -108,6 +110,7 @@ func _ready():
 	# order) while the sliders stay at scene defaults — selection text and
 	# real values don't agree until the user manually re-picks.
 	_restore_last_format()
+	_last_multiplayer_timer_mode = TIMER_MODES[$"%TimerMode".selected]
 	UIManager.register_menu(self.get_parent(), _ui_elements())
 
 func _ui_elements() -> Array:
@@ -134,10 +137,10 @@ func _ui_elements() -> Array:
 # default.gameformat — keeps the entry meaning "the un-edited starter values"
 # even after someone hits Save while default is the active selection.
 func _apply_format(format):
-	if format.get("format_name", "") == "default":
-		load_settings(scene_defaults)
-	else:
-		load_settings(format)
+	var applied = scene_defaults if format.get("format_name", "") == "default" else format
+	load_settings(applied)
+	if applied.get("timer_mode", "") in TIMER_MODES:
+		_last_multiplayer_timer_mode = applied.timer_mode
 
 func _restore_last_format():
 	if loaded_formats.empty():
@@ -178,6 +181,8 @@ func enable():
 	update_menu()
 
 func _setting_value_changed(_value, _setting):
+	if _setting == "timer_mode":
+		_last_multiplayer_timer_mode = TIMER_MODES[$"%TimerMode".selected]
 	if init:
 		update_lobby_data()
 	update_menu()
@@ -190,6 +195,8 @@ func _on_received_match_settings(settings, force=false):
 			update_lobby_data()
 	if settings is Dictionary:
 		_received_settings = settings.duplicate()
+		if steam:
+			_received_settings_lobby = SteamLobby.LOBBY_ID
 	load_settings(settings)
 
 func _on_relay_match_settings_received(settings):
@@ -315,9 +322,15 @@ func init(singleplayer=true):
 	# Singleplayer has no opponent clock — force the picker to None (idx 1)
 	# and hide it so update_menu hides the per-mode param rows for free.
 	if singleplayer:
+		_remember_multiplayer_timer_mode()
 		$"%TimerMode".selected = TIMER_MODES.find("none")
-	elif _received_settings.empty():
-		$"%TimerMode".selected = TIMER_MODES.find("default")
+	elif _has_current_received_settings():
+		load_settings(_received_settings)
+	elif !_received_settings.empty():
+		_received_settings = {}
+		_restore_last_format()
+	else:
+		_select_timer_mode(_last_multiplayer_timer_mode)
 	$"%TimerModeContainer".visible = !singleplayer
 	if !steam:
 		if !singleplayer:
@@ -332,12 +345,26 @@ func init(singleplayer=true):
 	if singleplayer:
 		update_singleplayer()
 	else:
-		if !_received_settings.empty():
-			load_settings(_received_settings)
 		update_multiplayer()
 	update_menu()
 	if !steam and init and !singleplayer and Network.multiplayer_active:
 		update_lobby_data()
+
+func _has_current_received_settings():
+	if _received_settings.empty():
+		return false
+	if steam:
+		return SteamLobby.LOBBY_ID != 0 and _received_settings_lobby == SteamLobby.LOBBY_ID
+	return Network.multiplayer_active and !Network.relay_match_settings.empty()
+
+func _remember_multiplayer_timer_mode():
+	var mode = TIMER_MODES[$"%TimerMode".selected]
+	if mode != "none":
+		_last_multiplayer_timer_mode = mode
+
+func _select_timer_mode(mode):
+	var idx = TIMER_MODES.find(mode)
+	$"%TimerMode".selected = idx if idx >= 0 else 0
 
 func update_singleplayer():
 	$"%SadnessEnabled".pressed = false
