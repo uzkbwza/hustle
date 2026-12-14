@@ -960,6 +960,13 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 		errorMessage[curFighter] = "ERROR - scene failed to load:\n" + _charPath
 		loadingLabel_stop()
 		return [_charPath]
+	
+	var target = bttContainer.get_node_or_null(curFighter)
+	if target != null:
+		target.character_scene = _loaded_char_packed
+	loadedChars.append(curFighter)
+	Global.name_paths[curFighter] = _charPath
+	
 	return []
 
 
@@ -1033,14 +1040,6 @@ func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = 
 		_on_button_mouse_entered(button)
 	_update_import_warning()
 	if miss == []:
-		var target = button
-		if target == null and bttContainer.has_node(fighter):
-			target = bttContainer.get_node(fighter)
-		if loaded_scene != null and target != null:
-			target.character_scene = loaded_scene
-		if loaded_scene != null and not (fighter in loadedChars):
-			loadedChars.append(fighter)
-			Global.name_paths[fighter] = char_path
 		if button != null:
 			if _should_warn_texture_cap(button, capped):
 				_pending_texture_cap_button = button
