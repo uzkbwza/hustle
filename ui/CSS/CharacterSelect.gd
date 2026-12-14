@@ -435,19 +435,20 @@ func init(singleplayer=true):
 	buttons = []
 	for child in $"%CharacterButtonContainer".get_children():
 		child.queue_free()
-	for name in Global.name_paths:
+	for char_name in Global.name_paths:
 #		if (name in Global.paid_characters) and !Global.full_version():
 #			continue
 		var button = preload("res://ui/CSS/CharacterButton.tscn").instance()
-		if name in Global.characters_cache:
-			button.character_scene = Global.get_cached_character(name)
+		button.name = char_name
+		if char_name in Global.characters_cache:
+			button.character_scene = Global.get_cached_character(char_name)
 		else:
 			continue
 		$"%CharacterButtonContainer".add_child(button)
 		UIManager.register_menu(self, [button])
 #		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 #		var character = button.character_scene.instance()
-		button.text = name
+		button.text = char_name
 		buttons.append(button)
 		if !button.is_connected("pressed", self, "_on_button_pressed"):
 			button.connect("pressed", self, "_on_button_pressed", [button])
@@ -463,9 +464,7 @@ func init(singleplayer=true):
 
 func get_character_data(button):
 	var data = {}
-	var scene = button.character_scene.instance()
-	data["name"] = scene.name
-	scene.free()
+	data["name"] = button.name
 	return data
 
 
@@ -1280,6 +1279,7 @@ func createButtons():
 		UIManager.register_menu(self, [button])
 		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 		button.text = charInfo[1]
+		button.name = charInfo[1]
 	
 	# add custom character buttons
 	customCharNumber = 0
