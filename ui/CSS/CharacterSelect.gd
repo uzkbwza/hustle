@@ -561,6 +561,8 @@ func _on_button_pressed(button):
 		return
 	_select_character(button)
 
+
+
 func _select_character(button):
 	#var miss = []
 	$SelectionArt.animate_reveal(current_player)
@@ -577,6 +579,8 @@ func _select_character(button):
 
 	for button in buttons:
 		button.set_pressed_no_signal(false)
+
+
 
 func _select_loaded_character(button):
 	buffer_select(button)
@@ -959,6 +963,29 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 	return []
 
 
+
+func async_loadButtonChar(button):
+	# SUPER TODO
+	# SUPER DEPRICATED at the moment
+	# this got removed in a previous commit in favor of start_char_load
+	# however in an attempt to fix mod bugs, it's been temporarily re-introduced
+	# may become permanent actually
+	# honestly, might just have to route this as
+	# >		start_char_load(name_to_index[button.name])
+	# but start_char_load() currently uses the thread var that 1.10 used for this
+	# something to investigate
+	# - TriMay
+	var miss = loadListChar(name_to_index[button.name])
+	_on_button_mouse_entered(button)
+	
+	if (miss == []):
+		buffer_select(button)
+	loadingText = getCharName(button.name) + " Loaded"
+	loadingLabel_vanish()
+	currentlyLoading = false
+
+
+
 var _loaded_char_packed = null
 var _loaded_char_path = ""
 var _loaded_char_capped = false
@@ -982,7 +1009,7 @@ func start_char_load(index, hideName = false, button = null):
 func loads_settled():
 	return _load_queue.size() == 0 and _load_worker_done and _load_finishes_pending == 0
 
-func _load_queue_worker(_unused):
+func _load_queue_worker(_unused = null):
 	while true:
 		if _load_queue.size() == 0:
 			_loaded_char_packed = null
@@ -998,6 +1025,8 @@ func _load_queue_worker(_unused):
 			loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 		_load_finishes_pending += 1
 		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter, capped)
+
+
 
 func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = false):
 	if button != null:
@@ -1021,6 +1050,8 @@ func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = 
 	loadingLabel_vanish()
 	currentlyLoading = false
 	_load_finishes_pending -= 1
+
+
 
 func _instance_loaded_char(packed, char_path, fighter):
 	if packed == null or char_path == "" or fighter in loadedChars:
