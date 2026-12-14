@@ -1,0 +1,406 @@
+[gd_scene load_steps=12 format=2]
+
+[ext_resource path="res://bordermanager/border_portrait_shader.gdshader" type="Shader" id=2]
+[ext_resource path="res://bordermanager/images/border_portrait_bg_transparent.png" type="Texture" id=3]
+[ext_resource path="res://bordermanager/images/border_ninja.png" type="Texture" id=4]
+[ext_resource path="res://bordermanager/BaseSelectArt.gd" type="Script" id=5]
+[ext_resource path="res://theme.tres" type="Theme" id=6]
+
+[sub_resource type="ShaderMaterial" id=1]
+shader = ExtResource( 2 )
+shader_param/use_extra_color_1 = false
+shader_param/use_extra_color_2 = false
+shader_param/extra_replace_color_1 = Color( 1, 0, 1, 1 )
+shader_param/extra_replace_color_2 = Color( 1, 0, 1, 1 )
+shader_param/use_outline = false
+shader_param/color = Color( 1, 1, 1, 1 )
+shader_param/extra_color_1 = Color( 1, 1, 1, 1 )
+shader_param/extra_color_2 = Color( 1, 1, 1, 1 )
+shader_param/outline_color = Color( 0, 0, 0, 1 )
+shader_param/max_color_distance = 0.01
+
+[sub_resource type="Animation" id=7]
+resource_local_to_scene = true
+length = 0.001
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:rect_position")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 0,
+"values": [ Vector2( 225, 430 ) ]
+}
+tracks/1/type = "value"
+tracks/1/path = NodePath(".:visible")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 0,
+"values": [ false ]
+}
+tracks/2/type = "bezier"
+tracks/2/path = NodePath("../../../CharacterLeft:rect_position:x")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/keys = {
+"points": PoolRealArray( -200, -0.25, 0, 0.25, 0 ),
+"times": PoolRealArray( 0 )
+}
+tracks/3/type = "bezier"
+tracks/3/path = NodePath("../../../CharacterLeft:rect_position:y")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/keys = {
+"points": PoolRealArray( -225, -0.25, 0, 0.25, 0 ),
+"times": PoolRealArray( 0 )
+}
+tracks/4/type = "value"
+tracks/4/path = NodePath("../ColorRectEdge:color")
+tracks/4/interp = 1
+tracks/4/loop_wrap = true
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 0,
+"values": [ Color( 0.67451, 0.631373, 0.996078, 1 ) ]
+}
+tracks/5/type = "value"
+tracks/5/path = NodePath("../BackgroundLeft:modulate")
+tracks/5/interp = 1
+tracks/5/loop_wrap = true
+tracks/5/imported = false
+tracks/5/enabled = true
+tracks/5/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 0,
+"values": [ Color( 0.152941, 0.133333, 0.290196, 1 ) ]
+}
+
+[sub_resource type="Animation" id=12]
+resource_local_to_scene = true
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:visible")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 1,
+"values": [ false ]
+}
+tracks/1/type = "bezier"
+tracks/1/path = NodePath("../../../CharacterLeft:rect_position:x")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/keys = {
+"points": PoolRealArray( -200, -0.25, 0, 0.25, 0, -200, -0.25, 0, 0.25, 0 ),
+"times": PoolRealArray( 0, 1 )
+}
+tracks/2/type = "bezier"
+tracks/2/path = NodePath("../../../CharacterLeft:rect_position:y")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/keys = {
+"points": PoolRealArray( -250, -0.25, 0, 0.2, 20, -225, -0.5, 0, 0.25, 0 ),
+"times": PoolRealArray( 0, 1 )
+}
+tracks/3/type = "value"
+tracks/3/path = NodePath("../ColorRectEdge:color")
+tracks/3/interp = 2
+tracks/3/loop_wrap = true
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/keys = {
+"times": PoolRealArray( 0, 0.4 ),
+"transitions": PoolRealArray( 1, 1 ),
+"update": 0,
+"values": [ Color( 1, 1, 1, 1 ), Color( 0.67451, 0.631373, 0.996078, 1 ) ]
+}
+tracks/4/type = "value"
+tracks/4/path = NodePath("../BackgroundLeft:modulate")
+tracks/4/interp = 2
+tracks/4/loop_wrap = true
+tracks/4/imported = false
+tracks/4/enabled = true
+tracks/4/keys = {
+"times": PoolRealArray( 0, 0.4 ),
+"transitions": PoolRealArray( 1, 1 ),
+"update": 0,
+"values": [ Color( 1, 1, 1, 1 ), Color( 0.152941, 0.133333, 0.290196, 1 ) ]
+}
+
+[sub_resource type="Animation" id=8]
+resource_local_to_scene = true
+resource_name = "loop"
+loop = true
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:rect_position")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/keys = {
+"times": PoolRealArray( 0, 1 ),
+"transitions": PoolRealArray( 1, 1 ),
+"update": 0,
+"values": [ Vector2( 225, 430 ), Vector2( 225, 370 ) ]
+}
+tracks/1/type = "value"
+tracks/1/path = NodePath(".:visible")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 1,
+"values": [ true ]
+}
+tracks/2/type = "value"
+tracks/2/path = NodePath("../ColorRectEdge:color")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 0,
+"values": [ Color( 0.501961, 0.501961, 0.501961, 1 ) ]
+}
+tracks/3/type = "value"
+tracks/3/path = NodePath("../BackgroundLeft:modulate")
+tracks/3/interp = 1
+tracks/3/loop_wrap = true
+tracks/3/imported = false
+tracks/3/enabled = true
+tracks/3/keys = {
+"times": PoolRealArray( 0 ),
+"transitions": PoolRealArray( 1 ),
+"update": 0,
+"values": [ Color( 0.25098, 0.25098, 0.25098, 1 ) ]
+}
+
+[sub_resource type="Animation" id=3]
+resource_local_to_scene = true
+length = 0.001
+tracks/0/type = "bezier"
+tracks/0/path = NodePath(".:rect_position:x")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/keys = {
+"points": PoolRealArray( -240, -0.25, 0, 0.25, 0 ),
+"times": PoolRealArray( 0 )
+}
+tracks/1/type = "bezier"
+tracks/1/path = NodePath(".:rect_position:y")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/keys = {
+"points": PoolRealArray( 180, -0.25, 0, 0.25, 0 ),
+"times": PoolRealArray( 0 )
+}
+
+[sub_resource type="Animation" id=4]
+resource_local_to_scene = true
+resource_name = "reveal"
+length = 0.3
+tracks/0/type = "bezier"
+tracks/0/path = NodePath(".:rect_position:x")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/keys = {
+"points": PoolRealArray( -240, -0.25, 0, 0.1, 300, 70, -0.1, 0, 0.25, 0 ),
+"times": PoolRealArray( 0, 0.3 )
+}
+tracks/1/type = "bezier"
+tracks/1/path = NodePath(".:rect_position:y")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/keys = {
+"points": PoolRealArray( 180, -0.25, 0, 0.25, 0, 180, -0.25, 0, 0.25, 0 ),
+"times": PoolRealArray( 0, 0.3 )
+}
+
+[node name="BaseBanner" type="Control"]
+unique_name_in_owner = true
+mouse_filter = 2
+theme = ExtResource( 6 )
+script = ExtResource( 5 )
+
+[node name="Offset" type="Control" parent="."]
+margin_left = -240.0
+margin_top = 180.0
+margin_right = -240.0
+margin_bottom = 180.0
+mouse_filter = 2
+
+[node name="BackgroundPivot" type="Control" parent="Offset"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+rect_rotation = 15.0
+mouse_filter = 2
+
+[node name="Control" type="Control" parent="Offset/BackgroundPivot"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+margin_left = -120.0
+margin_top = -230.0
+margin_right = 120.0
+margin_bottom = 200.0
+mouse_filter = 2
+
+[node name="ColorRect" type="ColorRect" parent="Offset/BackgroundPivot/Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color( 0.0431373, 0.0470588, 0.0588235, 1 )
+
+[node name="BackgroundLeft" type="TextureRect" parent="Offset/BackgroundPivot/Control"]
+unique_name_in_owner = true
+modulate = Color( 0.152941, 0.133333, 0.290196, 1 )
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+texture = ExtResource( 3 )
+expand = true
+stretch_mode = 7
+
+[node name="ColorRectEdge" type="ColorRect" parent="Offset/BackgroundPivot/Control"]
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+margin_right = 20.0
+mouse_filter = 2
+color = Color( 0.67451, 0.631373, 0.996078, 1 )
+
+[node name="LeftLoadingText" type="Control" parent="Offset/BackgroundPivot/Control"]
+unique_name_in_owner = true
+visible = false
+margin_left = 225.0
+margin_top = 430.0
+margin_right = 465.0
+margin_bottom = 444.0
+rect_rotation = -90.0
+
+[node name="Label1" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = -60.0
+margin_right = -13.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label2" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_right = 47.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label3" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 60.0
+margin_right = 107.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label4" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 120.0
+margin_right = 167.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label5" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 180.0
+margin_right = 227.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label6" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 240.0
+margin_right = 287.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label7" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 300.0
+margin_right = 347.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label8" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 360.0
+margin_right = 407.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="Label9" type="Label" parent="Offset/BackgroundPivot/Control/LeftLoadingText"]
+margin_left = 420.0
+margin_right = 467.0
+margin_bottom = 14.0
+text = "LOADING"
+
+[node name="LoadingContainerLeft" type="CenterContainer" parent="Offset"]
+unique_name_in_owner = true
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+margin_left = -220.0
+margin_top = -220.0
+margin_right = 220.0
+margin_bottom = 180.0
+mouse_filter = 2
+
+[node name="CharacterLeft" type="TextureRect" parent="Offset"]
+unique_name_in_owner = true
+material = SubResource( 1 )
+anchor_right = 1.0
+anchor_bottom = 1.0
+margin_left = -200.0
+margin_top = -225.0
+margin_right = 240.0
+margin_bottom = 175.0
+mouse_filter = 2
+texture = ExtResource( 4 )
+expand = true
+stretch_mode = 4
+
+[node name="LeftLoadingAnimPlayer" type="AnimationPlayer" parent="."]
+unique_name_in_owner = true
+root_node = NodePath("../Offset/BackgroundPivot/Control/LeftLoadingText")
+anims/RESET = SubResource( 7 )
+anims/load_done = SubResource( 12 )
+anims/loop = SubResource( 8 )
+
+[node name="LeftAnimPlayer" type="AnimationPlayer" parent="."]
+unique_name_in_owner = true
+root_node = NodePath("../Offset")
+anims/RESET = SubResource( 3 )
+anims/reveal = SubResource( 4 )

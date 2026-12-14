@@ -564,6 +564,7 @@ func _on_button_pressed(button):
 
 func _select_character(button):
 	#var miss = []
+	$SelectionArt.show_custom_banner(current_player, load(custom_banners[button.name]) if custom_banners.has(button.name) else null)
 	$SelectionArt.animate_reveal(current_player)
 	$SelectionArt.animate_load_started(current_player)
 	$SelectionArt.set_portrait(current_player, null)
@@ -2205,3 +2206,14 @@ func _createImportFiles(folder, _charName, _charPath): # returns an array of mis
 		charPackages[modName] = cache_path
 
 	return missingFiles
+
+var custom_banners = {} # button name -> banner scene path
+
+# lets a mod show its own banner scene when its character is picked
+func addCustomBanner(_name, _charPath, _bannerPath):
+	while !loaded_mods:
+		yield(get_tree(), "idle_frame")
+	var folder = "res://" + _charPath.split("://")[1].split("/")[0]
+	# this just so prevents the banner from showing on same named characters
+	var button_name = str("F-" + folder_to_hash(folder) + "__" + _name).validate_node_name()
+	custom_banners[button_name] = _bannerPath
