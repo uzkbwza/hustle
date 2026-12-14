@@ -35,7 +35,22 @@ bool same_color(vec3 color1, vec3 color2) {
 }
 
 
+bool is_greyscale(vec4 col) {
+	return max(max(col.r, col.g), col.b) - min(min(col.r, col.g), col.b) < 0.01;
+}
+
+
 bool same_hue(vec4 col1, vec4 col2) {
+	bool col1_grey = is_greyscale(col1);
+	bool col2_grey = is_greyscale(col2);
+	
+	if (col1_grey && col2_grey) {
+		return true;
+	}
+	if (col1_grey || col2_grey) {
+		return false;
+	}
+
 	vec3 hsl1 = rgb_to_hsl(col1.rgb);
 	vec3 hsl2 = rgb_to_hsl(col2.rgb);
 	return abs(hsl1.x - hsl2.x) <= hue_threshold;
@@ -44,11 +59,6 @@ bool same_hue(vec4 col1, vec4 col2) {
 
 bool is_outline_color(vec4 col) {
 	return (col.r < outline_threshold) && (col.g < outline_threshold) && (col.b < outline_threshold);
-}
-
-
-bool is_greyscale(vec4 col) {
-	return max(max(col.r, col.g), col.b) - min(min(col.r, col.g), col.b) < 0.01;
 }
 
 
