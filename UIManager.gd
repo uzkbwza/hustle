@@ -630,8 +630,10 @@ func _drag_targets_at(pos):
 func _interactive_at(root, pos):
 	if not (root is Control) or not root.is_visible_in_tree():
 		return null
-	if root.get_global_rect().has_point(pos) and _consumes_drag(root):
-		return root
+	if _consumes_drag(root):
+		var local = root.get_global_transform().affine_inverse().xform(pos)
+		if Rect2(Vector2.ZERO, root.rect_size).has_point(local):
+			return root
 	for child in root.get_children():
 		var found = _interactive_at(child, pos)
 		if found != null:
@@ -692,7 +694,10 @@ func _cancel_pending_press():
 
 func _control_at(root, pos):
 	if root is Control:
-		if not root.is_visible_in_tree() or not root.get_global_rect().has_point(pos):
+		if not root.is_visible_in_tree():
+			return null
+		var local = root.get_global_transform().affine_inverse().xform(pos)
+		if not Rect2(Vector2.ZERO, root.rect_size).has_point(local):
 			return null
 	var children = root.get_children()
 	for i in range(children.size() - 1, -1, -1):

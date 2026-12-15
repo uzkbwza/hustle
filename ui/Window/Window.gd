@@ -107,8 +107,10 @@ func _nested_window_at(root, pos: Vector2) -> bool:
 func _interactive_at(root, pos):
 	if not (root is Control) or not root.is_visible_in_tree():
 		return null
-	if root.get_global_rect().has_point(pos) and _consumes_drag(root):
-		return root
+	if _consumes_drag(root):
+		var local = root.get_global_transform().affine_inverse().xform(pos)
+		if Rect2(Vector2.ZERO, root.rect_size).has_point(local):
+			return root
 	for child in root.get_children():
 		var found = _interactive_at(child, pos)
 		if found != null:

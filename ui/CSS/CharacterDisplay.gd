@@ -14,6 +14,8 @@ var aura_particles := []
 var aura_particle = null
 var character_limb_data := {}
 var _style_options := []
+var _selected_style_path = ""
+var _selected_random_list_key = ""
 var _random_options := []
 onready var style_menu_button = $"%StyleMenuButton"
 onready var random_menu_button = $"%RandomMenuButton"
@@ -78,25 +80,30 @@ func _rebuild_random_options():
 func _menu_item_height() -> int:
 	return 24 if Global.mobile_ui else 14
 
-func _make_menu_button(text, parent, target, method, index):
+func _make_menu_button(text, parent, target, method, index, selected := false):
 	var h = _menu_item_height()
 	var btn = Button.new()
 	btn.text = text
 	btn.rect_min_size = Vector2(0, h)
 	btn.rect_position = Vector2(0, index * (h + 2))
 	btn.rect_size = Vector2(max(0, parent.rect_size.x - 4), h)
+	if selected:
+		btn.add_color_override("font_color", Color(0.396078, 0.901961, 1))
 	btn.connect("pressed", target, method, [index])
 	parent.add_child(btn)
 
 func _add_style_option(text, style, path):
 	var idx = _style_options.size()
 	_style_options.append({"style": style, "path": path})
-	_make_menu_button(text, style_items, self, "_on_style_option_pressed", idx)
+	var selected = _selected_style_path != null and path == _selected_style_path
+	_make_menu_button(text, style_items, self, "_on_style_option_pressed", idx, selected)
 
 func _add_random_option(text, list_data):
 	var idx = _random_options.size()
 	_random_options.append({"list": list_data})
-	_make_menu_button(text, random_items, self, "_on_random_option_pressed", idx)
+	var key = str(list_data.get("list_name", "")) if list_data is Dictionary else ""
+	var selected = _selected_random_list_key != null and key == _selected_random_list_key
+	_make_menu_button(text, random_items, self, "_on_random_option_pressed", idx, selected)
 
 func _menu_width(items, screen) -> float:
 	var font = get_font("font")
@@ -167,6 +174,8 @@ func _on_style_option_pressed(index):
 	style_menu.hide()
 	var option = _style_options[index]
 	selected_list_data = {}
+	_selected_style_path = option["path"]
+	_selected_random_list_key = null
 	if save_style:
 		Global.save_player_data({"last_style": option["path"]})
 	_on_style_selected(option["style"])
@@ -176,6 +185,8 @@ func _on_random_option_pressed(index):
 		return
 	random_menu.hide()
 	selected_list_data = _random_options[index]["list"]
+	_selected_style_path = null
+	_selected_random_list_key = str(selected_list_data.get("list_name", "")) if selected_list_data is Dictionary else ""
 	if save_style:
 		Global.save_player_data({"last_style": ""})
 	_on_style_selected(null)
@@ -367,8 +378,10 @@ func _display_aura_rotation(entry) -> float:
 func load_last_style():
 	yield(get_tree(), "idle_frame")
 	var last_style = Global.get_player_data()["last_style"]
+	_selected_style_path = last_style
 	if last_style == "":
 		return
+	_selected_random_list_key = null
 	_rebuild_style_options()
 	for option in _style_options:
 		if option["path"] == last_style:
