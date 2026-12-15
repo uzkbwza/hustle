@@ -149,7 +149,7 @@ func request_browse(sort_key: String, offset: int, token: int, search: String = 
 	if int(handle) > 0 and search != "":
 		Steam.setSearchText(handle, search)
 	if int(handle) > 0 and tag != "":
-		Steam.addRequiredTag(handle, tag)
+		Steam.addRequiredTag(handle, _tag_name(tag))
 	_start_query(handle, token)
 
 
@@ -163,8 +163,14 @@ func request_subscribed(sort_key: String, offset: int, token: int, search: Strin
 	if int(handle) > 0 and search != "":
 		Steam.setSearchText(handle, search)
 	if int(handle) > 0 and tag != "":
-		Steam.addRequiredTag(handle, tag)
+		Steam.addRequiredTag(handle, _tag_name(tag))
 	_start_query(handle, token)
+
+
+func _tag_name(tag: String) -> String:
+	if ":" in tag:
+		return tag.get_slice(":", 1).strip_edges()
+	return tag
 
 
 func request_published(sort_key: String, offset: int, token: int) -> void:

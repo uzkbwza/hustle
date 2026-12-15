@@ -7,6 +7,7 @@ signal signed_out
 onready var _toggle_btn: Button = $"%Toggle"
 
 var _auth_window = null
+var _confirm_window = null
 var _compact := false
 
 
@@ -58,9 +59,21 @@ func _open_auth_window() -> void:
 
 func _on_toggle_pressed() -> void:
 	if is_signed_in():
-		ModIOAuth.logout()
+		_open_signout_confirm()
 		return
 	open_auth_window()
+
+
+func _open_signout_confirm() -> void:
+	if _confirm_window == null or not is_instance_valid(_confirm_window):
+		_confirm_window = preload("res://modloader/modio/ModIOConfirmWindow.tscn").instance()
+		get_tree().current_scene.get_node("%ModIOAuthLayer").add_child(_confirm_window)
+		_confirm_window.connect("confirmed", self, "_on_signout_confirmed")
+	_confirm_window.open("Sign out", "Sign out of mod.io? Your workshop subscriptions stay installed.", "sign out")
+
+
+func _on_signout_confirmed() -> void:
+	ModIOAuth.logout()
 
 
 func _on_login_success() -> void:

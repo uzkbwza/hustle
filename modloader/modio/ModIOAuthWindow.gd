@@ -25,6 +25,8 @@ onready var links_row: HBoxContainer = $VBoxContainer/Contents/Main/Links
 onready var terms_btn: Button = $VBoxContainer/Contents/Main/Links/TermsBtn
 onready var privacy_btn: Button = $VBoxContainer/Contents/Main/Links/PrivacyBtn
 
+var _confirm_window = null
+
 
 func _ready() -> void:
 	$"%Close".connect("pressed", self, "_on_close")
@@ -127,6 +129,17 @@ func _on_email_back_pressed() -> void:
 
 
 func _on_signout_pressed() -> void:
+	if _confirm_window == null or not is_instance_valid(_confirm_window):
+		_confirm_window = preload("res://modloader/modio/ModIOConfirmWindow.tscn").instance()
+		var layer = get_parent()
+		if layer == null:
+			layer = get_tree().current_scene.get_node("%ModIOAuthLayer")
+		layer.add_child(_confirm_window)
+		_confirm_window.connect("confirmed", self, "_on_signout_confirmed")
+	_confirm_window.open("Sign out", "Sign out of mod.io? Your workshop subscriptions stay installed.", "sign out")
+
+
+func _on_signout_confirmed() -> void:
 	ModIOAuth.logout()
 
 
@@ -169,4 +182,6 @@ func _on_privacy_pressed() -> void:
 
 
 func _on_close() -> void:
+	if _confirm_window != null and is_instance_valid(_confirm_window):
+		_confirm_window.hide()
 	hide()

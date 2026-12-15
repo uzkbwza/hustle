@@ -36,16 +36,18 @@ const WORKSHOP_TAB_BASE := 3
 const WORKSHOP_PAGE_SIZE := 50
 
 const WORKSHOP_TAG_OPTIONS := [
-	"Style",
-	"Character",
-	"Texture Replacement",
-	"Sound Replacement",
-	"Gamemode",
-	"Stage",
-	"Tweaks",
-	"Tool",
-	"Overhaul",
-	"Clientside",
+	["Style: Style", "Style"],
+	["Mods: Character", "Character"],
+	["Mods: Texture Replacement", "Texture Replacement"],
+	["Mods: Sound Replacement", "Sound Replacement"],
+	["Mods: Gamemode", "Gamemode"],
+	["Mods: Stage", "Stage"],
+	["Mods: Tweaks", "Tweaks"],
+	["Mods: Tool", "Tool"],
+	["Mods: Overhaul", "Overhaul"],
+	["Mods: Clientside", "Clientside"],
+	["AI Disclosure: Contains AI Images", "Contains AI Images"],
+	["AI Disclosure: Contains AI Code", "Contains AI Code"],
 ]
 
 const WORKSHOP_SORT_OPTIONS := [
@@ -268,7 +270,14 @@ func _build_workshop_views() -> void:
 		view.set_sort_visible(not is_collections)
 		if i == WORKSHOP_TAB_EXPLORE or i == WORKSHOP_TAB_STYLES:
 			view.set_filter_label("Tag:")
-			view.set_filter_options(WORKSHOP_TAG_OPTIONS, WORKSHOP_TAG_OPTIONS)
+			var tag_labels := []
+			var tag_values := []
+			for option in WORKSHOP_TAG_OPTIONS:
+				if i == WORKSHOP_TAB_STYLES and option[1] != "Style":
+					continue
+				tag_labels.append(option[0])
+				tag_values.append(option[1])
+			view.set_filter_options(tag_labels, tag_values)
 		if i == WORKSHOP_TAB_STYLES:
 			view._restore_filter("Style")
 		if is_collections:
@@ -861,7 +870,7 @@ func _mod_params(view) -> Dictionary:
 	if view.search != "":
 		params["_q"] = view.search
 	if view.filter != "":
-		params["tags"] = view.filter
+		params["tags"] = _tag_name(view.filter)
 	if view.timespan_set:
 		if view.timespan == "all_time":
 			params.erase("timespan")
@@ -1144,13 +1153,14 @@ func _on_guide_tags_received(parsed, _code, _binds) -> void:
 	if typeof(tags) != TYPE_ARRAY:
 		return
 	var labels := []
-	var values := [""]
+	var values := []
 	for tag in tags:
 		var name = ""
 		if typeof(tag) == TYPE_DICTIONARY:
 			name = str(tag.get("name", ""))
 		elif typeof(tag) == TYPE_STRING:
 			name = tag
+		name = name.strip_edges()
 		if name == "":
 			continue
 		labels.append(name)
@@ -1160,29 +1170,55 @@ func _on_guide_tags_received(parsed, _code, _binds) -> void:
 
 func _fill_filter_options(view, groups: Array) -> void:
 	var labels := []
-	var values := [""]
+	var values := []
 	var tooltips := []
 	for group in groups:
 		if typeof(group) == TYPE_STRING:
-			labels.append(_short_label(str(group)))
-			values.append(str(group))
-			tooltips.append(str(group))
+			var plain_name = str(group).strip_edges()
+			if plain_name == "":
+				continue
+			labels.append(_short_label(plain_name, 40))
+			values.append(plain_name)
+			tooltips.append(plain_name)
 			continue
 		if typeof(group) != TYPE_DICTIONARY or bool(group.get("hidden", false)):
 			continue
-		var group_name = str(group.get("name", ""))
+		var group_name = str(group.get("name", "")).replace("_", " ")
 		var tags = group.get("tags", [])
 		if typeof(tags) != TYPE_ARRAY:
 			continue
+		var counts = group.get("tag_count_map", {})
+		if typeof(counts) != TYPE_DICTIONARY:
+			counts = {}
+		var display_names := {}
+		var localizations = group.get("tags_localization", [])
+		if typeof(localizations) == TYPE_ARRAY:
+			for loc in localizations:
+				if typeof(loc) != TYPE_DICTIONARY:
+					continue
+				var translations = loc.get("translations", {})
+				if typeof(translations) == TYPE_DICTIONARY and translations.has("en"):
+					display_names[str(loc.get("tag", ""))] = str(translations["en"])
 		for tag in tags:
-			var tag_name = str(tag)
-			var label = tag_name if group_name == "" else "%s: %s" % [group_name.replace("_", " "), tag_name.replace("_", " ")]
-			labels.append(_short_label(label))
+			var tag_name = str(tag).strip_edges()
+			if tag_name == "":
+				continue
+			var tag_label = str(display_names.get(tag_name, tag_name)).replace("_", " ")
+			var label = tag_label if group_name == "" else "%s: %s" % [group_name, tag_label]
+			if counts.has(tag_name):
+				label += " (%d)" % int(counts[tag_name])
+			labels.append(_short_label(label, 40))
 			values.append(tag_name)
 			tooltips.append(label)
 	view.set_filter_options(labels, values)
 	for i in range(tooltips.size()):
 		view.filter_option.set_item_tooltip(i + 1, tooltips[i])
+
+
+func _tag_name(tag: String) -> String:
+	if ":" in tag:
+		return tag.get_slice(":", 1).strip_edges()
+	return tag
 
 
 func _short_label(text: String, max_length: int = 28) -> String:
