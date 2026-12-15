@@ -434,6 +434,7 @@ func init(singleplayer=true):
 	pressed_button = null
 	buttons = []
 	for child in $"%CharacterButtonContainer".get_children():
+		$"%CharacterButtonContainer".remove_child(child)
 		child.queue_free()
 	for char_name in Global.name_paths:
 #		if (name in Global.paid_characters) and !Global.full_version():
