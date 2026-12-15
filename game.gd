@@ -1801,9 +1801,9 @@ func queue_ghost_block_continue(player):
 	player.queued_extra = null
 
 func _show_ghost_block_label(p):
-	if !show_ghost_block_label:
-		return
 	if p.ghost_blocked_melee_attack < 0 or p.block_frame_label.visible:
+		return
+	if !show_ghost_block_label and p.ghost_wrong_block == "" and !p.ghost_projectile_parry:
 		return
 	p.block_frame_label.show()
 	if p.ghost_wrong_block == "":
