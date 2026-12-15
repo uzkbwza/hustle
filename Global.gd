@@ -6,8 +6,8 @@ signal mobile_ui_changed(mobile)
 signal option_changed(option, value)
 
 
-var VERSION = "1.11.2"
-var HOTFIX = " hotfix 1"
+var VERSION = "1.11.3"
+var HOTFIX = ""
 var MINOR_VERSION = VERSION.substr(0, VERSION.find(".", 2)) # should be 1.11
 const RESOLUTION = Vector2(640, 360)
 
