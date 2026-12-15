@@ -58,6 +58,7 @@ onready var settings_nodes = {
 	"di_combo_limit": $"%DIComboLimit",
 	"brace_enabled": $"%BraceEnabled",
 	"show_last_di_state": $"%ShowLastDIState",
+	"show_ghost_block_label": $"%GhostBlockLabel",
 	"asymmetrical_health_meter": $"%AsymmetricalHealthMeter",
 	"p1_starting_health": $"%P1Health",
 	"p2_starting_health": $"%P2Health",
