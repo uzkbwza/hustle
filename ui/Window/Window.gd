@@ -120,6 +120,8 @@ func _interactive_at(root, pos):
 func _consumes_drag(node) -> bool:
 	if node is BaseButton or node is Slider or node is SpinBox or node is LineEdit or node is ScrollContainer or node is Tabs:
 		return true
+	if node.has_method("_handle_touch_drag") or node.has_method("_handle_drag_event"):
+		return true
 	if node.has_method("get_data") or node.has_method("get_value"):
 		return true
 	return false

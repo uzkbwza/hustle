@@ -72,6 +72,7 @@ var relay_spectators = {}
 var relay_replay_marks = null
 var relay_spectator_timer = null
 var relay_room_code = ""
+var relay_host_pending = false
 var relay_room_info = {}
 var relay_room_chat_history = []
 var relay_match_chat_history = []
@@ -504,6 +505,9 @@ func setup_relay_multiplayer(address):
 func host_game_relay(new_player_name, public=true, room_name=""):
 	if !(multiplayer_client and multiplayer_client.connected):
 		return
+	if relay_host_pending or relay_room_code != "":
+		return
+	relay_host_pending = true
 	multiplayer_host = true
 	player_name = new_player_name.substr(0, 32)
 	players = {}
@@ -539,6 +543,7 @@ func setup_network_ids(player_name):
 	return session_username
 
 remote func server_error(message):
+	relay_host_pending = false
 	emit_signal("game_error", message)
 
 func _reset():
@@ -547,6 +552,7 @@ func _reset():
 		multiplayer_client.end_connection()
 	multiplayer_client = null
 	multiplayer_host = false
+	relay_host_pending = false
 	direct_connect = false
 	stop_lan_hosting()
 	relay_room_code = ""
@@ -839,6 +845,7 @@ func _connected_ok():
 
 # Callback from SceneTree, only for clients (not server).
 func _server_disconnected():
+	relay_host_pending = false
 	emit_signal("game_error", "Server disconnected")
 	print("server disconnected")
 	if direct_connect and (Global.css_open or is_instance_valid(game)):
@@ -851,6 +858,7 @@ func _server_disconnected():
 func _connected_fail():
 	get_tree().set_network_peer(null) # Remove peer
 	multiplayer_client = null
+	relay_host_pending = false
 	emit_signal("connection_failed")
 
 remotesync func receive_player_timer(id, timer):
@@ -1393,6 +1401,7 @@ func clear_relay_room_state():
 	relay_room_info = {}
 	relay_room_chat_history = []
 	match_live = false
+	relay_host_pending = false
 
 func reject_relay_join(message):
 	if direct_connect or steam:
@@ -2053,10 +2062,12 @@ remote func room_join_confirm():
 
 remote func room_join_deny(message):
 	relay_room_code = ""
+	relay_host_pending = false
 	emit_signal("game_error", message)
 
 remote func receive_match_id(match_id):
 	print("received match id: %s" % [match_id])
+	relay_host_pending = false
 	relay_room_code = str(match_id).to_upper()
 	rpc_id(1, "set_match_version", Global.VERSION)
 	emit_signal("match_code_received", match_id)

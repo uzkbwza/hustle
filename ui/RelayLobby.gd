@@ -323,8 +323,12 @@ func refresh_match_list():
 	Network.request_match_list()
 	Network.request_player_count()
 
+func _set_error(text):
+	error_label.text = text
+	error_label.visible = text != ""
+
 func _flash_invalid_name():
-	error_label.text = "Invalid username!"
+	_set_error("Invalid username!")
 	if name_flash_tween != null and name_flash_tween.is_valid():
 		name_flash_tween.kill()
 	name_flash_tween = create_tween()
@@ -338,10 +342,12 @@ func _on_host_pressed():
 	if name_edit.text == "":
 		_flash_invalid_name()
 		return
+	if !direct_connect and (Network.relay_host_pending or Network.relay_room_code != ""):
+		return
 
 	start_button.show()
 	start_button.disabled = true
-	error_label.text = ""
+	_set_error("")
 	if !direct_connect:
 		connect_container.hide()
 	name_edit.editable = false
@@ -389,7 +395,7 @@ func _on_join_pressed():
 	if name_edit.text == "":
 		_flash_invalid_name()
 		return
-	error_label.text = ""
+	_set_error("")
 	host_button.disabled = true
 	join_button.disabled = true
 #	name_edit.editable = false
@@ -401,7 +407,7 @@ func _on_join_pressed():
 		var ip = ip_edit.text.strip_edges()
 		var port_text = port_edit.text.strip_edges()
 		if not ip.is_valid_ip_address():
-			error_label.text = "Invalid IP address!"
+			_set_error("Invalid IP address!")
 			host_button.disabled = false
 			join_button.disabled = false
 			name_edit.show()
@@ -409,7 +415,7 @@ func _on_join_pressed():
 			charloader_button.show()
 			return
 		if !port_text.is_valid_integer() or int(port_text) <= 0 or int(port_text) > 65535:
-			error_label.text = "Invalid port!"
+			_set_error("Invalid port!")
 			host_button.disabled = false
 			join_button.disabled = false
 			name_edit.show()
@@ -418,7 +424,7 @@ func _on_join_pressed():
 			return
 		var lan_entry = _match_entry_for_code("%s:%d" % [ip, int(port_text)])
 		if lan_entry != null and !_versions_match(str(lan_entry.get("version", ""))):
-			error_label.text = VERSION_MISMATCH_WARNING
+			_set_error(VERSION_MISMATCH_WARNING)
 			host_button.disabled = false
 			join_button.disabled = false
 			name_edit.show()
@@ -439,7 +445,7 @@ func _on_join_pressed():
 		var code = $"%RoomCodeEdit".text.strip_edges().to_upper()
 		var relay_entry = _match_entry_for_code(code)
 		if relay_entry != null and !_versions_match(str(relay_entry.get("version", ""))):
-			error_label.text = VERSION_MISMATCH_WARNING
+			_set_error(VERSION_MISMATCH_WARNING)
 			host_button.disabled = false
 			join_button.disabled = false
 			name_edit.show()
@@ -833,7 +839,7 @@ func _on_match_live_changed(live):
 func _on_resume_spectate_pressed():
 	if direct_connect or current_room_code == "" or Network.relay_spectating:
 		return
-	error_label.set_text("")
+	_set_error("")
 	resume_spectate_button.disabled = true
 	resume_spectate = true
 	Network.request_spectate(current_room_code)
@@ -1184,7 +1190,7 @@ func _on_room_closed(_reason, player_name):
 	if is_instance_valid(room_lobby) and room_lobby.visible:
 		_return_to_lobby_browse()
 		if player_name != "":
-			error_label.set_text("The room was closed by " + str(player_name) + ".")
+			_set_error("The room was closed by " + str(player_name) + ".")
 
 func _on_multiplayer_stopped():
 	if !showing or !direct_connect:
@@ -1262,18 +1268,18 @@ func _on_spectator_error(message):
 	if !showing:
 		return
 	_return_to_lobby_browse()
-	error_label.text = message
+	_set_error(message)
 
 func _on_spectate_declined(reason=""):
 	if !showing:
 		return
 	if resume_spectate and is_instance_valid(room_lobby) and room_lobby.visible and current_room_code != "":
 		if reason == "not_in_game":
-			error_label.set_text("That match hasn't started yet.")
+			_set_error("That match hasn't started yet.")
 		elif reason == "finished":
-			error_label.set_text("That match has already ended.")
+			_set_error("That match has already ended.")
 		else:
-			error_label.set_text("Could not spectate that match.")
+			_set_error("Could not spectate that match.")
 		if is_instance_valid(resume_spectate_button):
 			resume_spectate_button.disabled = false
 		Network.request_room_info(current_room_code)
@@ -1356,7 +1362,7 @@ func _on_lobby_entry_selected(entry):
 	if match_entry != null:
 		version = str(match_entry.get("version", version))
 	if !_versions_match(version):
-		error_label.text = VERSION_MISMATCH_WARNING
+		_set_error(VERSION_MISMATCH_WARNING)
 		return
 	var full = int(entry.lobby_data.get("player_count", 0)) >= int(entry.lobby_data.get("max_players", 2))
 	if full:
@@ -1550,7 +1556,7 @@ func _on_row_spectate_pressed(entry):
 func _on_row_join_pressed(match_code):
 	var match_entry = _match_entry_for_code(match_code)
 	if match_entry != null and !_versions_match(str(match_entry.get("version", ""))):
-		error_label.text = VERSION_MISMATCH_WARNING
+		_set_error(VERSION_MISMATCH_WARNING)
 		return
 	if direct_connect:
 		var parts = str(match_code).split(":")
@@ -1573,7 +1579,7 @@ func _on_spectate_pressed(match_code):
 	if name_edit.text == "":
 		_flash_invalid_name()
 		return
-	error_label.text = ""
+	_set_error("")
 	Network.player_name = ProfanityFilter.filter(name_edit.text)
 	Network.request_spectate(match_code)
 	_enter_room_view(match_code, true)
@@ -1666,7 +1672,7 @@ func _on_connection_failed():
 		Network.lan_room_address = ""
 		Network.lan_room_port = 0
 		Network.stop_multiplayer()
-	error_label.set_text("Connection failed.")
+	_set_error("Connection failed.")
 
 func refresh_lobby():
 	if !showing:
@@ -1698,15 +1704,15 @@ func _on_start_pressed():
 	if !Network.is_host() or start_in_progress:
 		return
 	if !Network.steam and !Network.multiplayer_active:
-		error_label.set_text("Not connected.")
+		_set_error("Not connected.")
 		return
 	if !Network.steam:
 		if direct_connect:
 			if !_lan_both_ready():
-				error_label.set_text("Waiting for both players to ready up.")
+				_set_error("Waiting for both players to ready up.")
 				return
 		elif !_relay_both_ready():
-			error_label.set_text("Waiting for both players to ready up.")
+			_set_error("Waiting for both players to ready up.")
 			return
 	start_in_progress = true
 	if direct_connect:
@@ -1722,7 +1728,7 @@ func _on_start_pressed():
 				yield(get_tree().create_timer(0.1), "timeout")
 			if !Network.ids_synced:
 				start_in_progress = false
-				error_label.set_text("Could not start the match. Please try again.")
+				_set_error("Could not start the match. Please try again.")
 				return
 	hide()
 	Network.clear_ready()
@@ -1738,7 +1744,7 @@ func _on_game_error(what):
 #		Network.stop_multiplayer()
 #		refresh_multiplayer()
 		var mismatch = _is_version_mismatch_message(what)
-		error_label.set_text(VERSION_MISMATCH_WARNING if mismatch else what)
+		_set_error(VERSION_MISMATCH_WARNING if mismatch else what)
 		join_button.disabled = false
 		host_button.disabled = false
 		if direct_connect:
@@ -1746,7 +1752,7 @@ func _on_game_error(what):
 				Network.stop_multiplayer()
 				Network.lan_room_active = false
 				_return_to_lobby_browse()
-				error_label.set_text(VERSION_MISMATCH_WARNING)
+				_set_error(VERSION_MISMATCH_WARNING)
 				return
 			_update_lan_room_info()
 		if !direct_connect and current_room_code != "" and Network.relay_room_code == "":

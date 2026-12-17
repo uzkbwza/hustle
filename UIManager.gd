@@ -643,10 +643,8 @@ func _interactive_at(root, pos):
 func _consumes_drag(node) -> bool:
 	if node is Slider or node is SpinBox or node is LineEdit:
 		return true
-	var script = node.get_script()
-	if script != null:
-		if script.has_method("_handle_touch_drag") or script.has_method("_handle_drag_event"):
-			return true
+	if node.has_method("_handle_touch_drag") or node.has_method("_handle_drag_event"):
+		return true
 	if node.has_method("get_value") or node.has_method("get_data"):
 		return true
 	return false
