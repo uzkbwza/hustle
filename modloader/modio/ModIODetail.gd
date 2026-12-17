@@ -463,15 +463,12 @@ func _queue_image(url: String, target: TextureRect) -> void:
 
 
 func _pump_images() -> void:
-	if _image_busy or _image_queue.empty():
-		return
-	var entry = _image_queue.front()
-	if not ModIO.is_allowed_image_url(str(entry["url"])) \
-	or _image_request.request(str(entry["url"])) != OK:
+	while not _image_busy and not _image_queue.empty():
+		var entry = _image_queue.front()
+		if ModIO.is_allowed_image_url(str(entry["url"])) and _image_request.request(str(entry["url"])) == OK:
+			_image_busy = true
+			return
 		_image_queue.pop_front()
-		_pump_images()
-		return
-	_image_busy = true
 
 
 func _on_image_received(result, code, _headers, body) -> void:

@@ -532,6 +532,8 @@ func make_list_folder(list_dir_path: String) -> void:
 		dir.make_dir_recursive(list_dir_path)
 
 
+var _list_cache := {}
+
 func save_list(list_dir_path: String, data: Dictionary, list_name: String) -> String:
 	var clean_name = _safe_name(list_name, "default")
 	if clean_name == "":
@@ -550,6 +552,7 @@ func save_list(list_dir_path: String, data: Dictionary, list_name: String) -> St
 	if file.open(path, File.WRITE) == OK:
 		file.store_string(to_json(to_save))
 		file.close()
+		_list_cache.erase(path)
 	else:
 		emit_signal("status_message", "Failed to save list: " + clean_name)
 	return clean_name
@@ -564,8 +567,12 @@ func load_list(list_dir_path: String, list_name: String) -> Dictionary:
 		return {}
 	var file = File.new()
 	if not file.file_exists(path):
+		_list_cache.erase(path)
 		return {}
-	
+	var modified = file.get_modified_time(path)
+	var cached = _list_cache.get(path)
+	if cached != null and cached.get("modified", -1) == modified:
+		return cached["data"].duplicate(true)
 	if file.open(path, File.READ) != OK:
 		return {}
 	var text = file.get_as_text()
@@ -573,7 +580,8 @@ func load_list(list_dir_path: String, list_name: String) -> Dictionary:
 	
 	var parsed = _try_parse_json(text)
 	if typeof(parsed) == TYPE_DICTIONARY:
-		return parsed
+		_list_cache[path] = {"modified": modified, "data": parsed}
+		return parsed.duplicate(true)
 	
 	return {}
 
@@ -605,6 +613,7 @@ func delete_list(list_dir_path: String, list_name: String) -> void:
 	var path = list_dir_path.plus_file(clean_name) + LIST_EXT
 	if not _path_within(list_dir_path, path):
 		return
+	_list_cache.erase(path)
 	Directory.new().remove(path)
 
 

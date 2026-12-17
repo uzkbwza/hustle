@@ -33,9 +33,15 @@ func _notification(what):
 		#this gets called after _ready() so i can run something after the menus are all loaded
 		for cur_menu in menu.menus:
 			var node = menu.menus[cur_menu]
-			node.connect("menu_opened", self, "_"+node.name+"_opened", [node])
-			node.connect("menu_closed", self, "_"+node.name+"_closed", [node])
-			node.connect("late_init", self, "_"+node.name+"_late_init", [node]) # Runs when Main is ready.
+			var opened_method = "_"+node.name+"_opened"
+			var closed_method = "_"+node.name+"_closed"
+			var late_init_method = "_"+node.name+"_late_init"
+			if has_method(opened_method) and not node.is_connected("menu_opened", self, opened_method):
+				node.connect("menu_opened", self, opened_method, [node])
+			if has_method(closed_method) and not node.is_connected("menu_closed", self, closed_method):
+				node.connect("menu_closed", self, closed_method, [node])
+			if has_method(late_init_method) and not node.is_connected("late_init", self, late_init_method):
+				node.connect("late_init", self, late_init_method, [node])
 			pass
 		pass
 

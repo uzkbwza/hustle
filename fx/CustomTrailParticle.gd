@@ -530,28 +530,38 @@ func set_random_flip(on):
 # triangle, heart, cross, line) actually mirror differently. When random_flip
 # is on, the main emitter always uses the normal texture and the mirror
 # emitter uses the flipped one — flip_shape becomes a no-op.
+var _flipped_texture_cache := {}
+
 func _apply_shape_texture():
 	var shapes = get_shapes()
 	var tex = shapes.get(shape_name)
 	if tex == null:
 		return
-	var flipped_tex = _flip_texture(tex)
 	if random_flip:
 		particles.texture = tex
 		if particles_flipped:
-			particles_flipped.texture = flipped_tex
+			particles_flipped.texture = _get_flipped_texture()
 	else:
-		particles.texture = flipped_tex if flip_shape else tex
+		var use_tex = _get_flipped_texture() if flip_shape else tex
+		particles.texture = use_tex
 		if particles_flipped:
-			particles_flipped.texture = flipped_tex if flip_shape else tex
+			particles_flipped.texture = use_tex
 
-func _flip_texture(tex):
+func _get_flipped_texture():
+	if _flipped_texture_cache.has(shape_name):
+		return _flipped_texture_cache[shape_name]
+	var shapes = get_shapes()
+	var tex = shapes.get(shape_name)
+	if tex == null:
+		return null
 	var img = tex.get_data()
 	if img == null:
+		_flipped_texture_cache[shape_name] = tex
 		return tex
 	img.flip_x()
 	var flipped = ImageTexture.new()
 	flipped.create_from_image(img, tex.flags)
+	_flipped_texture_cache[shape_name] = flipped
 	return flipped
 
 # Split `total_amount` between the two emitters (or hand it all to the main

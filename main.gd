@@ -745,6 +745,7 @@ func setup_game_deferred(singleplayer, data):
 	$"%P2InfoContainer".move_child(p2_info_scene, 0)
 	ui_layer.p1_info_scene = p1_info_scene
 	ui_layer.p2_info_scene = p2_info_scene
+	$"%BottomBar".refresh_layout()
 	if !singleplayer and !Network.steam and Network.multiplayer_active and !Network.relay_spectating:
 		Network.clear_ready()
 		Network.notify_match_live()

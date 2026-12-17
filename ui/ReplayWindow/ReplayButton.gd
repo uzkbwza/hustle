@@ -54,26 +54,19 @@ func _is_character_installed(raw_name):
 	return false
 
 func show_data():
-	var match_data = ReplayManager.load_replay(path)
-	if !("version" in match_data):
+	var meta = ReplayManager.load_replay_metadata(path)
+	if !meta.get("has_version", false):
+		yield(get_tree(), "idle_frame")
+		emit_signal("data_updated")
 		return
-	version = str(match_data["version"])
+	version = str(meta.get("version", ""))
 	$"%VersionLabel".show()
 	$"%VersionLabel".text = version
-	if match_data.has("selected_characters"):
-		var sc = match_data.selected_characters
-		var p1_name = _pretty(sc[1].name) if sc.has(1) and sc[1].has("name") else "?"
-		var p2_name = _pretty(sc[2].name) if sc.has(2) and sc[2].has("name") else "?"
-		$"%MatchupLabel".text = p1_name + " vs " + p2_name
-		# Missing-character check uses the raw name — same key game.gd uses
-		# to load the character scene, so this matches whether the replay
-		# would actually fail to open.
-		var raw1 = sc[1].name if sc.has(1) and sc[1].has("name") else null
-		var raw2 = sc[2].name if sc.has(2) and sc[2].has("name") else null
+	if meta.get("has_selected_characters", false):
+		var raw1 = meta.get("p1_name", null)
+		var raw2 = meta.get("p2_name", null)
+		$"%MatchupLabel".text = _pretty(raw1) + " vs " + _pretty(raw2)
 		has_missing_character = !_is_character_installed(raw1) or !_is_character_installed(raw2)
-		# Color is owned by UILayer._refresh_replay_button_colors so it stays
-		# in sync with the version-mode toggle. We only paint it here to give
-		# the initial render the right tint before the first filter pass runs.
 		if has_missing_character:
 			modulate = Color(1, 0.45, 0.45)
 		elif version != "" and version != Global.VERSION:

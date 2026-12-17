@@ -673,7 +673,6 @@ rect_min_size = Vector2( 40, 0 )
 size_flags_horizontal = 4
 text = "okey dokey"
 
-[connection signal="visibility_changed" from="." to="." method="_on_SteamLobbyList_visibility_changed"]
 [connection signal="value_changed" from="CreateLobbyDialog/LobbySize" to="." method="_on_LobbySize_value_changed"]
 [connection signal="pressed" from="CreateLobbyDialog/ExclamationButton" to="." method="_on_ExclamationButton_pressed"]
 [connection signal="pressed" from="FilterBar/RefreshButton" to="." method="_on_RefreshButton_pressed"]

@@ -2184,14 +2184,12 @@ func _apply_thumbnail(mod_id: String, texture) -> void:
 
 
 func _pump_thumb_queue() -> void:
-	if _img_queue.empty() or _img_busy:
-		return
-	var next = _img_queue.front()
-	if not ModIO.is_allowed_image_url(str(next.url)) or _img_request.request(next.url) != OK:
+	while not _img_queue.empty() and not _img_busy:
+		var next = _img_queue.front()
+		if ModIO.is_allowed_image_url(str(next.url)) and _img_request.request(next.url) == OK:
+			_img_busy = true
+			return
 		_img_queue.pop_front()
-		_pump_thumb_queue()
-	else:
-		_img_busy = true
 
 
 func _on_thumb_received(result, code, _headers, body) -> void:

@@ -228,35 +228,71 @@ func load_replays(autosave=true, backups=true):
 		dir.make_dir("user://replay/autosave")
 	if !dir.dir_exists("user://replay/backup"):
 		dir.make_dir("user://replay/backup")
-	dir.open("user://replay")
-	dir.list_dir_begin(false, true)
-	Global.add_dir_contents(dir, files, _directories, false)
+	var folders = ["user://replay"]
 	if autosave:
-		dir.open("user://replay/autosave")
-		dir.list_dir_begin(false, true)
-		Global.add_dir_contents(dir, files, _directories, false)
+		folders.append("user://replay/autosave")
 	if backups:
-		dir.open("user://replay/backup")
-		dir.list_dir_begin(false, true)
-		Global.add_dir_contents(dir, files, _directories, false)
+		folders.append("user://replay/backup")
+	for folder in folders:
+		if dir.open(folder) == OK:
+			dir.list_dir_begin(false, true)
+			Global.add_dir_contents(dir, files, _directories, false)
 	var replay_paths = {}
+	var replay_file = File.new()
 	for path in files:
-		var replay_file = File.new()
-		var modified = replay_file.get_modified_time(path)
+		if path.get_extension().to_lower() != "replay":
+			continue
 		var data = {
 			"path": path,
-			"modified": modified,
+			"modified": replay_file.get_modified_time(path),
 		}
-		if ".replay" in path:
-			replay_paths[path.get_file().get_basename()] = data
-		replay_file.close()
+		replay_paths[path.get_file().get_basename()] = data
 	return replay_paths
+
+var _replay_metadata_cache = {}
+
+func load_replay_metadata(path):
+	var probe = File.new()
+	var modified = probe.get_modified_time(path)
+	var cached = _replay_metadata_cache.get(path)
+	if cached != null and cached.get("modified", -1) == modified:
+		return cached
+	var meta = {
+		"path": path,
+		"modified": modified,
+		"has_version": false,
+		"version": "",
+		"has_selected_characters": false,
+		"p1_name": null,
+		"p2_name": null,
+	}
+	if probe.file_exists(path) and probe.open(path, File.READ) == OK:
+		var data = probe.get_var()
+		probe.close()
+		if data is Dictionary:
+			if data.has("version"):
+				meta["has_version"] = true
+				meta["version"] = str(data["version"])
+			if data.get("selected_characters") is Dictionary:
+				meta["has_selected_characters"] = true
+				var sc = data["selected_characters"]
+				if sc.get(1) is Dictionary and sc[1].has("name"):
+					meta["p1_name"] = sc[1]["name"]
+				if sc.get(2) is Dictionary and sc[2].has("name"):
+					meta["p2_name"] = sc[2]["name"]
+		_replay_metadata_cache[path] = meta
+	return meta
 
 func load_replay(path):
 	var file = File.new()
-	file.open(path, File.READ)
-	var data: Dictionary = file.get_var()
-	frames = data.frames
+	if file.open(path, File.READ) != OK:
+		return {}
+	var loaded = file.get_var()
+	file.close()
+	if !(loaded is Dictionary):
+		return {}
+	var data: Dictionary = loaded
+	frames = data.get("frames", frames)
 	var match_data = data.duplicate(true)
 	match_data.erase("frames")
 	_strip_spectator_data(match_data)

@@ -18,6 +18,8 @@ var show_vanilla_lobbies = true
 var t = 0
 
 func _ready():
+	if not is_connected("visibility_changed", self, "_on_SteamLobbyList_visibility_changed"):
+		connect("visibility_changed", self, "_on_SteamLobbyList_visibility_changed")
 	$"%CreateLobbyButton".connect("pressed", self, "_on_create_lobby_button_pressed")
 #	$"%RefreshTimer".connect("timeout", self, "_on_refresh_timer_timeout")
 	SteamLobby.connect("lobby_match_list_received", self, "_on_lobby_match_list_received", [], CONNECT_DEFERRED)

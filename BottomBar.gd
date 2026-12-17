@@ -13,37 +13,46 @@ func _ready():
 	main.connect("game_setup", self, "_on_action_buttons_visibility_changed")
 
 func _on_action_buttons_visibility_changed():
+	$"%PredictionSettingsOpenButton".hide()
+	ui_layer._apply_bottom_bar_visibility(not Global.mobile_ui)
+	refresh_layout()
+
+func refresh_layout():
+	_layout_info_scenes(ReplayManager.playback or ReplayManager.play_full)
+
+func reset_layout():
+	_layout_info_scenes(false)
+
+func _layout_info_scenes(use_replay):
 	var p1_info_scene = ui_layer.p1_info_scene
 	var p2_info_scene = ui_layer.p2_info_scene
-
-	$"%PredictionSettingsOpenButton".hide()
-#		$"%ActivePlayerSuperContainer".show()
-
-	ui_layer._apply_bottom_bar_visibility(not Global.mobile_ui)
-	
-	if is_instance_valid(p1_info_scene):
+	var p1_valid = is_instance_valid(p1_info_scene)
+	var p2_valid = is_instance_valid(p2_info_scene)
+	if p1_valid:
 		p1_info_scene.get_parent().remove_child(p1_info_scene)
+	if p2_valid:
 		p2_info_scene.get_parent().remove_child(p2_info_scene)
-
-	if ReplayManager.playback or ReplayManager.play_full:
-		$"%P1InfoContainer".add_child(p1_info_scene)
-		$"%P1InfoContainer".move_child(p1_info_scene, 0)
-		$"%P2InfoContainer".add_child(p2_info_scene)
-		$"%P2InfoContainer".move_child(p2_info_scene, 0)
+	if use_replay:
+		if p1_valid:
+			$"%P1InfoContainer".add_child(p1_info_scene)
+			$"%P1InfoContainer".move_child(p1_info_scene, 0)
+			p1_info_scene.on_position_changed(false)
+		if p2_valid:
+			$"%P2InfoContainer".add_child(p2_info_scene)
+			$"%P2InfoContainer".move_child(p2_info_scene, 0)
+			p2_info_scene.on_position_changed(false)
 		$"%ActivePlayerSuperContainer".hide()
 		$"%P1SuperContainer".show()
 		$"%P2SuperContainer".show()
 		$"%ActivePlayer".hide()
-		if is_instance_valid(p1_info_scene):
-			p1_info_scene.on_position_changed(false)
-			p2_info_scene.on_position_changed(false)
 	else:
 		$"%P1SuperContainer".hide()
 		$"%P2SuperContainer".hide()
 		$"%ActivePlayer".show()
 		$"%ActivePlayerSuperContainer".show()
-		if is_instance_valid(p1_info_scene):
+		if p1_valid:
 			active_player_info_container.add_child(p1_info_scene)
-			active_player_info_container.add_child(p2_info_scene)
 			p1_info_scene.on_position_changed(true)
+		if p2_valid:
+			active_player_info_container.add_child(p2_info_scene)
 			p2_info_scene.on_position_changed(true)

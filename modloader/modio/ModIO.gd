@@ -144,6 +144,14 @@ func get_json(path: String, params: Dictionary = {}, target: Object = null,
 		_deliver_json(pending, null, 0)
 
 
+func _prune_json_cache() -> void:
+	var now = OS.get_ticks_msec()
+	for key in _json_cache.keys():
+		var entry = _json_cache[key]
+		if typeof(entry) != TYPE_DICTIONARY or now - int(entry.get("time", 0)) >= JSON_CACHE_TTL_MS:
+			_json_cache.erase(key)
+
+
 func _deliver_json(pending: Dictionary, parsed, code: int) -> void:
 	var target = pending.get("target")
 	if target != null and is_instance_valid(target):
@@ -159,6 +167,7 @@ func _on_get_json_completed(result, code, _headers, body, req, url) -> void:
 			parsed = json.result
 	if parsed != null:
 		_json_cache[url] = {"time": OS.get_ticks_msec(), "data": parsed, "code": code}
+		_prune_json_cache()
 	var pending = _json_inflight.get(url, [])
 	_json_inflight.erase(url)
 	for waiter in pending:
@@ -492,22 +501,23 @@ func download(url: String, dest: String, target: Object, callback: String,
 
 
 func _pump_downloads() -> void:
-	if _active_download != null or _download_queue.empty():
-		return
-	var job = _download_queue.pop_front()
-	_active_download = job
+	while _active_download == null and not _download_queue.empty():
+		var job = _download_queue.pop_front()
+		_active_download = job
 
-	job.req = HTTPRequest.new()
-	add_child(job.req)
-	job.req.use_threads = true
-	job.req.timeout = 600.0
-	job.req.max_redirects = MAX_REDIRECTS
-	job.req.download_file = job.dest
-	job.req.connect("request_completed", self, "_on_download_completed", [job])
+		job.req = HTTPRequest.new()
+		add_child(job.req)
+		job.req.use_threads = true
+		job.req.timeout = 600.0
+		job.req.max_redirects = MAX_REDIRECTS
+		job.req.download_file = job.dest
+		job.req.connect("request_completed", self, "_on_download_completed", [job])
 
-	var err = job.req.request(job.url)
-	if err != OK:
+		var err = job.req.request(job.url)
+		if err == OK:
+			return
 		job.req.queue_free()
+		_active_download = null
 		_finish_job(job, false, "Could not start download (error %d)" % err)
 
 
@@ -519,8 +529,10 @@ func _on_download_completed(result, code, _headers, _body, job) -> void:
 		if size < 0 or too_large or wrong_size:
 			_delete_file(job.dest)
 			_finish_job(job, false, "Download was incomplete")
+			_pump_downloads()
 			return
 		_finish_job(job, true, job.dest)
+		_pump_downloads()
 		return
 
 	_delete_file(job.dest)
@@ -528,6 +540,7 @@ func _on_download_completed(result, code, _headers, _body, job) -> void:
 		_finish_job(job, false, "Download failed (network error %d)" % result)
 	else:
 		_finish_job(job, false, "Download failed (HTTP %d)" % code)
+	_pump_downloads()
 
 
 func _finish_job(job, ok: bool, payload) -> void:
@@ -536,7 +549,6 @@ func _finish_job(job, ok: bool, payload) -> void:
 	_active_download = null
 	if job.target != null and is_instance_valid(job.target):
 		job.target.call(job.callback, ok, payload, job.binds)
-	_pump_downloads()
 
 
 func get_downloaded_bytes() -> int:

@@ -54,12 +54,7 @@ func _ready():
 			hooks.ready()
 
 func update_dir():
-	var timer = Timer.new()
-	timer.wait_time = 0.016
-	add_child(timer)
-	timer.one_shot = true
-	timer.pause_mode = Node.PAUSE_MODE_PROCESS
-	timer.start()
+	var timer = get_tree().create_timer(0.016)
 	timer.connect("timeout", self, "on_update_timer_timeout")
 
 func on_update_timer_timeout():

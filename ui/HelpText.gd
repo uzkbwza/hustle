@@ -8,6 +8,10 @@ var help_text
 func _ready():
 	help_text = text
 	text = ""
+	if not is_connected("mouse_entered", self, "_on_HelpText_mouse_entered"):
+		connect("mouse_entered", self, "_on_HelpText_mouse_entered")
+	if not is_connected("mouse_exited", self, "_on_HelpText_mouse_exited"):
+		connect("mouse_exited", self, "_on_HelpText_mouse_exited")
 
 func _process(delta):
 	update()
