@@ -608,22 +608,67 @@ rect_min_size = Vector2( 50, 20 )
 text = "cancel"
 clip_text = true
 
-[node name="WrongVersionScreen" type="ColorRect" parent="."]
+[node name="WrongVersionScreen" type="Control" parent="."]
 unique_name_in_owner = true
 visible = false
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color( 0, 0, 0, 0.780392 )
 
-[node name="WrongVersionLabel" type="Label" parent="WrongVersionScreen"]
-unique_name_in_owner = true
+[node name="WrongVersionDialog" type="PanelContainer" parent="WrongVersionScreen"]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+margin_left = -220.0
+margin_top = -100.0
+margin_right = 220.0
+margin_bottom = 100.0
+size_flags_horizontal = 12
+size_flags_vertical = 12
+theme = ExtResource( 2 )
+
+[node name="VBoxContainer" type="VBoxContainer" parent="WrongVersionScreen/WrongVersionDialog"]
+margin_left = 1.0
+margin_top = 1.0
+margin_right = 439.0
+margin_bottom = 199.0
+
+[node name="TitleBar" type="Panel" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer"]
+margin_right = 438.0
+margin_bottom = 9.0
+rect_min_size = Vector2( 0, 9 )
+mouse_filter = 1
+size_flags_horizontal = 3
+
+[node name="Title" type="Label" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer/TitleBar"]
 anchor_right = 1.0
 anchor_bottom = 1.0
-margin_left = 196.0
-margin_top = 63.0
-margin_right = -195.0
-margin_bottom = -133.0
-text = "Mismatched versions. Make sure your game is fully updated, or you both have the same mods enabled.
+margin_top = -1.0
+margin_bottom = 2.0
+mouse_filter = 1
+text = "Wrong version"
+align = 1
+
+[node name="Contents" type="PanelContainer" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer"]
+margin_top = 10.0
+margin_right = 438.0
+margin_bottom = 198.0
+rect_min_size = Vector2( 0, 160 )
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="WrongVersionContentVBox" type="VBoxContainer" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer/Contents"]
+margin_right = 438.0
+margin_bottom = 188.0
+custom_constants/separation = 12
+
+[node name="WrongVersionLabel" type="Label" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer/Contents/WrongVersionContentVBox"]
+unique_name_in_owner = true
+margin_right = 438.0
+margin_bottom = 148.0
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Mismatched versions. Make sure your game is fully updated, or you have the same mods enabled.
 
 Your game: %s
 This lobby: %s"
@@ -631,16 +676,19 @@ align = 1
 valign = 1
 autowrap = true
 
-[node name="IncompatibleQuitButton" type="Button" parent="WrongVersionScreen"]
+[node name="WrongVersionButtonRow" type="HBoxContainer" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer/Contents/WrongVersionContentVBox"]
+margin_top = 160.0
+margin_right = 438.0
+margin_bottom = 188.0
+custom_constants/separation = 12
+alignment = 1
+
+[node name="IncompatibleQuitButton" type="Button" parent="WrongVersionScreen/WrongVersionDialog/VBoxContainer/Contents/WrongVersionContentVBox/WrongVersionButtonRow"]
 unique_name_in_owner = true
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-margin_left = -20.0
-margin_top = 23.0
-margin_right = 20.0
-margin_bottom = 35.0
+margin_left = 159.0
+margin_right = 279.0
+margin_bottom = 28.0
+rect_min_size = Vector2( 120, 28 )
 text = "go back"
 
 [node name="LockSettingsConfirmDialog" type="PanelContainer" parent="."]
@@ -727,4 +775,4 @@ margin_bottom = 28.0
 rect_min_size = Vector2( 120, 28 )
 text = "lock"
 
-[connection signal="pressed" from="WrongVersionScreen/IncompatibleQuitButton" to="." method="_on_IncompatibleQuitButton_pressed"]
+[connection signal="pressed" from="WrongVersionScreen/WrongVersionDialog/VBoxContainer/Contents/WrongVersionContentVBox/WrongVersionButtonRow/IncompatibleQuitButton" to="." method="_on_IncompatibleQuitButton_pressed"]

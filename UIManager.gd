@@ -375,7 +375,22 @@ func _restore_all():
 		var rec = _elements[eid]
 		var node = rec.node.get_ref()
 		if node != null and is_instance_valid(node) and node is Control and rec.has("orig_size"):
-			_restore_size(node, rec.orig_size)
+			if _layout_managed(node):
+				continue
+			if rec.position == null and not rec.nudged:
+				_restore_margins(node, rec)
+			else:
+				_restore_size(node, rec.orig_size)
+				_restore_margins(node, rec)
+
+func _restore_margins(node, rec):
+	var orig_margin = rec.get("orig_margin", null)
+	if not (orig_margin is Rect2):
+		return
+	node.margin_left = orig_margin.position.x
+	node.margin_top = orig_margin.position.y
+	node.margin_right = orig_margin.size.x
+	node.margin_bottom = orig_margin.size.y
 
 func _apply_element(rec):
 	var node = rec.node.get_ref()

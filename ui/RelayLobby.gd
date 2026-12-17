@@ -80,10 +80,12 @@ var pending_lan_room_name = ""
 var experimental_mode = false
 
 var _connect_margin_bottom = 0.0
+var _connect_height = 0.0
 
 func _ready():
 	# Called every time the node is added to the scene.
 	_connect_margin_bottom = $BrowsePanel/ConnectPanel.margin_bottom
+	_connect_height = connect_container.rect_size.y
 	connect_container.connect("resized", self, "_update_panel_heights")
 	Network.connect("connection_failed", self, "_on_connection_failed")
 	Network.connect("connection_succeeded", self, "_on_connection_success")
@@ -170,13 +172,15 @@ func _ready():
 
 	$"%FilterBar".connect("resized", self, "_on_filter_bar_resized")
 	_on_filter_bar_resized()
+	_update_panel_heights()
 
 func _on_filter_bar_resized():
 	var bar = $"%FilterBar"
 	bar.rect_position.y = -bar.rect_size.y
 
 func _update_panel_heights():
-	$BrowsePanel/ConnectPanel.margin_bottom = _connect_margin_bottom
+	var connect_growth = max(0, connect_container.rect_size.y - _connect_height)
+	$BrowsePanel/ConnectPanel.margin_bottom = _connect_margin_bottom + connect_growth
 
 func _on_mobile_ui_changed(mobile):
 	var bar = $"%FilterBar"
@@ -324,8 +328,15 @@ func refresh_match_list():
 	Network.request_player_count()
 
 func _set_error(text):
-	error_label.text = text
-	error_label.visible = text != ""
+	var mismatch = _is_version_mismatch_message(text)
+	$"%WrongVersionScreen".visible = mismatch
+	if mismatch:
+		$"%WrongVersionLabel".text = str(text)
+	error_label.text = "" if mismatch else text
+	error_label.visible = not mismatch and text != ""
+
+func _on_wrong_version_back_pressed():
+	$"%WrongVersionScreen".hide()
 
 func _flash_invalid_name():
 	_set_error("Invalid username!")
@@ -471,6 +482,7 @@ func hide():
 	showing = false
 	$"%RefreshTimer".stop()
 	room_info_timer.stop()
+	$"%WrongVersionScreen".hide()
 	_hide_replay_challenge_ui()
 	if is_instance_valid(ready_button):
 		ready_button.hide()

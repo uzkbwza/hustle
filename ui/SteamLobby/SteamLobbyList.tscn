@@ -488,8 +488,11 @@ unique_name_in_owner = true
 margin_right = 40.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 40, 18 )
-size_flags_horizontal = 0
+size_flags_horizontal = 3
 text = "refresh"
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="FilterIncompatibleButton" type="CheckButton" parent="FilterBar"]
 unique_name_in_owner = true
@@ -497,9 +500,12 @@ margin_left = 45.0
 margin_right = 133.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 88, 18 )
-rect_pivot_offset = Vector2( 29, 8 )
+size_flags_horizontal = 3
 pressed = true
 text = "same version"
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="FilterFullButton" type="CheckButton" parent="FilterBar"]
 unique_name_in_owner = true
@@ -507,9 +513,12 @@ margin_left = 138.0
 margin_right = 174.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 36, 18 )
-rect_pivot_offset = Vector2( 29, 8 )
+size_flags_horizontal = 3
 pressed = true
 text = "full"
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="SortButton" type="OptionButton" parent="FilterBar"]
 unique_name_in_owner = true
@@ -518,59 +527,82 @@ margin_left = 179.0
 margin_right = 215.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 36, 18 )
+size_flags_horizontal = 3
 text = "sort by player count"
 clip_text = true
 items = [ "sort by player count", null, false, 0, null, "sort by name", null, false, 1, null ]
 selected = 0
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="FilterSpacer" type="Control" parent="FilterBar"]
 margin_left = 179.0
-margin_right = 208.0
+margin_right = 204.0
 margin_bottom = 18.0
-rect_min_size = Vector2( 29, 0 )
+rect_min_size = Vector2( 16, 0 )
+size_flags_horizontal = 3
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="CustomCharLabel" type="Label" parent="FilterBar"]
 unique_name_in_owner = true
-margin_left = 213.0
-margin_right = 309.0
+margin_left = 209.0
+margin_right = 305.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 96, 18 )
+size_flags_horizontal = 3
 text = "custom characters"
 valign = 1
 clip_text = true
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="CustomCharOn" type="CheckBox" parent="FilterBar"]
 unique_name_in_owner = true
-margin_left = 314.0
-margin_right = 356.0
+margin_left = 310.0
+margin_right = 352.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 42, 18 )
+size_flags_horizontal = 3
 pressed = true
 text = "on"
 clip_text = true
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="CustomCharOff" type="CheckBox" parent="FilterBar"]
 unique_name_in_owner = true
-margin_left = 361.0
-margin_right = 403.0
+margin_left = 357.0
+margin_right = 399.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 42, 18 )
+size_flags_horizontal = 3
 pressed = true
 text = "off"
 clip_text = true
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="CodeSearch" type="LineEdit" parent="FilterBar"]
 unique_name_in_owner = true
-margin_left = 408.0
+margin_left = 404.0
 margin_right = 490.0
 margin_bottom = 18.0
-rect_min_size = Vector2( 38, 18 )
+rect_min_size = Vector2( 86, 18 )
 size_flags_horizontal = 3
 align = 1
 max_length = 6
 placeholder_text = "search by code"
 caret_blink = true
 caret_blink_speed = 0.5
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="SearchButton" type="Button" parent="FilterBar"]
 unique_name_in_owner = true
@@ -578,8 +610,11 @@ margin_left = 495.0
 margin_right = 532.0
 margin_bottom = 18.0
 rect_min_size = Vector2( 37, 18 )
-size_flags_horizontal = 0
+size_flags_horizontal = 3
 text = "search"
+__meta__ = {
+"_editor_description_": ""
+}
 
 [node name="BackButton" type="Button" parent="."]
 unique_name_in_owner = true
