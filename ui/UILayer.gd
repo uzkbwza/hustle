@@ -1133,8 +1133,7 @@ func _on_customize_pressed():
 
 func load_replays():
 	$"%ReplayWindow".show()
-	var container = $"%ReplayContainer"
-	for child in container.get_children():
+	for child in $"%ReplayContainer".get_children():
 		child.free()
 	var show_autosaved = $"%ShowAutosavedReplays".pressed
 	var show_backup = $"%ShowBackupReplays".pressed
@@ -1148,21 +1147,24 @@ func load_replays():
 	if allowed.size() == 0:
 		allowed.append("manual")
 	var replay_map = ReplayManager.load_replays(show_autosaved, show_backup)
-	var keys = replay_map.keys()
-	keys.sort()
+	var filtered := {}
+	for key in replay_map:
+		if REPLAY_BUTTON_SCRIPT.detect_category(replay_map[key]["path"]) in allowed:
+			filtered[key] = replay_map[key]
+	replay_map = filtered
 	var buttons = []
-	for key in keys:
-		var path = replay_map[key]["path"]
-		if !(REPLAY_BUTTON_SCRIPT.detect_category(path) in allowed):
-			continue
+	for key in replay_map:
 		var button = REPLAY_BUTTON_SCENE.instance()
-		container.add_child(button)
+		add_child(button)
 		button.setup(replay_map, key)
 		button.connect("pressed", self, "_on_replay_button_pressed", [button])
 		if is_instance_valid(button.toggle):
 			button.toggle.connect("toggled", self, "_on_replay_toggle_pressed", [button])
-		UIManager.register_menu(self, [button, button.get_node("%Button")])
 		buttons.append(button)
+		remove_child(button)
+	for button in buttons:
+		$"%ReplayContainer".add_child(button)
+		UIManager.register_menu(self, [button, button.get_node("%Button")])
 	_apply_pending_replay_selection()
 	_sort_replay_buttons()
 	# Sync toggles to FM mode, then apply the search filter. Matchup data
@@ -1509,8 +1511,6 @@ func _refresh_replay_button_colors():
 
 func _load_replay_from_button(path):
 	var match_data = ReplayManager.load_replay(path)
-	if match_data.empty():
-		return
 	$"%ReplayWindow".hide()
 	if replay_picker_for_challenge:
 		replay_picker_for_challenge = false
@@ -1590,7 +1590,6 @@ func reset_ui():
 	$"%OpponentDisconnectedLabel".hide()
 	_bottom_adjustments_mode = false
 	_bottom_collapsed = false
-	$"%BottomBar".reset_layout()
 	_apply_bottom_bar_visibility(false)
 	for buttons in [p1_action_buttons, p2_action_buttons]:
 		if is_instance_valid(buttons):
@@ -1853,8 +1852,8 @@ func _steam_multiplayer_available() -> bool:
 
 func open_steam_lobbies():
 	SteamLobby.leave_Lobby()
-	$"%Lobby".leave_lobby()
-	$"%DirectConnectLobby".leave_lobby()
+	$"%Lobby".hide()
+	$"%DirectConnectLobby".hide()
 	$"%SteamLobby".hide()
 	$"%SteamLobbyList".show()
 	hide_main_menu()
@@ -1862,7 +1861,7 @@ func open_steam_lobbies():
 func open_relay_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
-	$"%DirectConnectLobby".leave_lobby()
+	$"%DirectConnectLobby".hide()
 	$"%SteamLobby".hide()
 	$"%Lobby".show()
 	hide_main_menu()
@@ -1870,7 +1869,7 @@ func open_relay_lobbies():
 func open_direct_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
-	$"%Lobby".leave_lobby()
+	$"%Lobby".hide()
 	$"%SteamLobby".hide()
 	$"%DirectConnectLobby".show()
 	hide_main_menu()

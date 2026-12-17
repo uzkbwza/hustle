@@ -1,7 +1,7 @@
 extends Reference
 
 const MAX_FRAMES := 256
-const MAX_PIXELS := 32 * 1024 * 1024
+const MAX_PIXELS := 64 * 1024 * 1024
 const MAX_SOURCE_PIXELS := 2048 * 2048
 const MAX_DECODE_MS := 500
 const DEFAULT_DELAY := 0.1
