@@ -33,3 +33,19 @@ static func filter(text: String):
 			replacement += mask[randi() % mask.size()]
 		text = text.replacen(word, replacement)
 	return text
+
+static func escape_bbcode(text: String) -> String:
+	return text.replace("[", "[lb]")
+
+static func sanitize_color_hex(color: String, fallback: String = "ffffff") -> String:
+	var out = ""
+	for i in range(color.length()):
+		var c = color[i]
+		if c in "0123456789abcdefABCDEF":
+			out += c
+	if not out.length() in [3, 4, 6, 8]:
+		return fallback
+	return out
+
+static func display_text(text: String) -> String:
+	return escape_bbcode(filter(str(text)))

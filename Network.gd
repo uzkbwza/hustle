@@ -1380,6 +1380,29 @@ func leave_match():
 		return
 	rpc_id(1, "leave_match")
 
+func clear_relay_room_state():
+	players = {}
+	player_name_colors = {}
+	relay_name_colors = {}
+	network_ids = {}
+	second_register = false
+	network_id = 0
+	relay_ready = false
+	peer_ready = false
+	relay_room_code = ""
+	relay_room_info = {}
+	relay_room_chat_history = []
+	match_live = false
+
+func reject_relay_join(message):
+	if direct_connect or steam:
+		emit_signal("game_error", message)
+		return
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "leave_match")
+	clear_relay_room_state()
+	emit_signal("game_error", message)
+
 func end_spectate():
 	if steam:
 		SteamLobby.leave_spectate()
@@ -1408,6 +1431,9 @@ func set_ready(ready):
 
 remote func receive_ready_state(net_id, ready):
 	if steam or direct_connect:
+		return
+	var opponent = relay_opponent_id()
+	if opponent == 0 or int(net_id) != opponent:
 		return
 	peer_ready = ready == true
 	emit_signal("ready_changed")
@@ -1896,10 +1922,15 @@ remotesync func register_player(new_player_name, id, version):
 	if get_self_id() == id:
 		network_id = id
 	print("registering player: " + str(id))
+	for existing_id in players.keys():
+		if existing_id != id and str(players[existing_id]) == str(new_player_name):
+			players.erase(existing_id)
 	players[id] = new_player_name
 	emit_signal("player_list_changed")
 
 remotesync func sync_ids(network_ids):
+	if !steam and !direct_connect and players.size() < 2:
+		return
 	self.network_ids = network_ids
 	for player in network_ids:
 		if network_ids[player] == get_self_id():
@@ -1934,6 +1965,8 @@ remotesync func sync_character_selection(player_id, character, style=null):
 	emit_signal("character_selected", player_id, character, style)
 
 remotesync func open_chara_select():
+	if !steam and !direct_connect and players.size() < 2:
+		return
 	print("opening character select")
 	ReplayManager.playback = false
 	ReplayManager.replaying_ingame = false

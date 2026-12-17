@@ -66,12 +66,12 @@ remotesync func register_player(new_player_name, id, mods, isSteam = false):
 			
 			if not _compare_checksum():
 				update_diffList()
-				emit_signal("game_error", "Can't connect, you both need to share every server-side mod that isn't a character.\nDifferences: " + diff)
+				reject_relay_join("Can't connect, you both need to share every server-side mod that isn't a character.\nDifferences: " + diff)
 				return 
 	else:
 		second_register = true
 	if Global.base_version(mods.version) != Global.base_version(Global.VERSION):
-		emit_signal("game_error", "Mismatched game versions.\nYou: %s, Opponent: %s." % [Global.VERSION, mods.version])
+		reject_relay_join("Mismatched game versions.\nYou: %s, Opponent: %s." % [Global.VERSION, mods.version])
 		return 
 	
 	if !is_host() and mods.has("charloader_enabled"):
@@ -83,6 +83,9 @@ remotesync func register_player(new_player_name, id, mods, isSteam = false):
 	_Global.isSteamGame = false
 
 	print("registering player: " + str(id))
+	for existing_id in players.keys():
+		if existing_id != id and str(players[existing_id]) == str(new_player_name):
+			players.erase(existing_id)
 	players[id] = new_player_name
 	emit_signal("player_list_changed")
 
