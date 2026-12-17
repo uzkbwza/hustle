@@ -74,9 +74,51 @@ public class GodotApp extends FullScreenGodotApp {
 	public void onCreate(Bundle savedInstanceState) {
 		setTheme(R.style.GodotAppMainTheme);
 		migrateUserData();
+		writeInstallSource();
 		Log.i(TAG, "Player data folder: " + resolveDataRoot());
 		super.onCreate(savedInstanceState);
 		registerBackInvokedCallback();
+	}
+
+	private void writeInstallSource() {
+		File dir = resolveDataRoot();
+		if (dir == null) {
+			return;
+		}
+		String source = null;
+		try {
+			String pkg = getPackageName();
+			if (Build.VERSION.SDK_INT >= 30) {
+				android.content.pm.InstallSourceInfo info = getPackageManager().getInstallSourceInfo(pkg);
+				if (info != null) {
+					source = info.getInstallingPackageName();
+				}
+			} else {
+				source = getPackageManager().getInstallerPackageName(pkg);
+			}
+		} catch (Throwable t) {
+			Log.w(TAG, "Could not read install source", t);
+			return;
+		}
+		if (source == null) {
+			source = "unknown";
+		}
+		File target = new File(dir, "install_source.txt");
+		FileOutputStream output = null;
+		try {
+			output = new FileOutputStream(target);
+			output.write(source.getBytes("UTF-8"));
+			output.flush();
+		} catch (IOException e) {
+			Log.w(TAG, "Could not write install source", e);
+		} finally {
+			if (output != null) {
+				try {
+					output.close();
+				} catch (IOException ignored) {
+				}
+			}
+		}
 	}
 
 	@Override

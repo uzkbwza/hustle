@@ -22,6 +22,7 @@ func _ready():
 	attach_global_toggle($"%ShowBootUIButton", "show_boot_ui")
 	attach_global_toggle($"%LoadModListButton", "load_modlist_when_mods_disabled")
 	attach_global_toggle($"%ShowBorderArtButton", "show_border_art")
+	attach_global_toggle($"%FadeSpritesOnCharacterSelectButton", "fade_sprites_on_character_select")
 	attach_global_toggle($"%AutoClearParticlesButton", "auto_clear_particles")
 
 	var cap_button = $"%TextureCapButton"
@@ -76,7 +77,8 @@ func _ui_elements() -> Array:
 		$"%AutoClearParticlesButton",
 		$"%PlaybackControls", $"%EnableEmotes", $"%EnableStyleColorsButton",
 		$"%EnableAurasButton", $"%EnableHitsparksButton", $"%ShowCommunityEventsButton",
-		$"%ShowSelectionArtButton", $"%ShowBorderArtButton", $"%ForceAltUIButton",
+		$"%ShowSelectionArtButton", $"%FadeSpritesOnCharacterSelectButton",
+		$"%ShowBorderArtButton", $"%ForceAltUIButton",
 		$"%TouchReadoutButton", $"%TouchReadoutSizeSlider",
 		$"%MusicButton",
 		$"%EnableReplayBackups", $"%AutoFCButton", $"%XYPlotInvertSnapButton",
@@ -109,6 +111,10 @@ func on_setting_changed(option = "", value = null):
 			$"%ShowBootUIButton".set_pressed_no_signal(value)
 		"load_modlist_when_mods_disabled":
 			$"%LoadModListButton".set_pressed_no_signal(value)
+		"fade_sprites_on_character_select":
+			$"%FadeSpritesOnCharacterSelectButton".set_pressed_no_signal(value)
+		"auto_clear_particles":
+			$"%AutoClearParticlesButton".set_pressed_no_signal(value)
 		"no_border_art":
 			$"%NoBorderArtButton".set_pressed_no_signal(value)
 		"texture_cap":

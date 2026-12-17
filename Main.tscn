@@ -86,6 +86,7 @@
 [ext_resource path="res://ui/NudgeWindow/NudgeWindow.tscn" type="PackedScene" id=212]
 [ext_resource path="res://ui/PredictionPanel/PredictionPanel.tscn" type="PackedScene" id=213]
 [ext_resource path="res://ui/mobileicons/icons.png" type="Texture" id=224]
+[ext_resource path="res://ui/UpdateReminder.tscn" type="PackedScene" id=225]
 
 [sub_resource type="ShaderMaterial" id=19]
 shader = ExtResource( 50 )
@@ -2952,6 +2953,10 @@ unique_name_in_owner = true
 pressed = true
 text = "show character select art"
 
+[node name="FadeSpritesOnCharacterSelectButton" type="CheckButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
+unique_name_in_owner = true
+text = "fade sprites on character select"
+
 [node name="ShowBorderArtButton" type="CheckButton" parent="UILayer/OptionsContainer/VBoxContainer/Contents/VBoxContainer/OptionsScroll/VBoxContainer"]
 unique_name_in_owner = true
 pressed = true
@@ -3904,6 +3909,8 @@ align = 2
 __meta__ = {
 "_edit_lock_": true
 }
+
+[node name="UpdateReminder" parent="UILayer" instance=ExtResource( 225 )]
 
 [node name="GhostWaitTimer" type="Timer" parent="."]
 unique_name_in_owner = true

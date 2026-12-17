@@ -6,7 +6,7 @@ signal mobile_ui_changed(mobile)
 signal option_changed(option, value)
 
 
-var VERSION = "1.11.3"
+var VERSION = "1.11.4"
 var HOTFIX = ""
 var MINOR_VERSION = VERSION.substr(0, VERSION.find(".", 2)) # should be 1.11
 const RESOLUTION = Vector2(640, 360)
@@ -39,6 +39,8 @@ var freeze_ghost_prediction = true
 var freeze_ghost_sound = true
 var ghost_afterimages = true
 var fullscreen = false
+var _windowed_size = null
+var _windowed_position = null
 var cap_framerate = true
 var vsync = true
 const TEXTURE_CAP_OPTIONS = [0, 1024, 2048, 4096]
@@ -73,11 +75,12 @@ var enable_custom_particles = true
 var enable_custom_hit_sparks = true	
 var enable_emotes = true
 var enable_timer_sound = true
-var auto_clear_particles = false
+var auto_clear_particles = false setget set_auto_clear_particles
 var steam_demo_version = false
 var show_last_move_indicators = true
 var show_community_events = true
 var show_selection_art = true
+var fade_sprites_on_character_select = true setget set_fade_sprites_on_character_select
 var speed_lines_enabled = true
 var replay_extra_freeze_frames = true
 var enable_replay_backups = true
@@ -310,6 +313,10 @@ func set_show_border_art(value :bool):
 	show_border_art = value
 	emit_signal("option_changed", "show_border_art", value)
 
+func set_fade_sprites_on_character_select(value :bool):
+	fade_sprites_on_character_select = value
+	emit_signal("option_changed", "fade_sprites_on_character_select", value)
+
 func set_touch_readout_enabled(value :bool):
 	touch_readout_enabled = value
 	emit_signal("option_changed", "touch_readout_enabled", value)
@@ -440,11 +447,19 @@ func set_playback_controls(on):
 func set_fullscreen(on):
 	fullscreen = on
 	if fullscreen:
+		if _windowed_size == null:
+			_windowed_size = OS.window_size
+			_windowed_position = OS.window_position
 		OS.window_fullscreen = true
 		OS.window_borderless = true
 	else:
 		OS.window_fullscreen = false
 		OS.window_borderless = false
+		if _windowed_size != null:
+			OS.window_size = _windowed_size
+			OS.window_position = _windowed_position
+		_windowed_size = null
+		_windowed_position = null
 	save_options()
 
 func set_cap_framerate(on):
@@ -459,7 +474,7 @@ func set_vsync(on):
 
 func set_auto_clear_particles(on):
 	auto_clear_particles = on
-	save_options()
+	emit_signal("option_changed", "auto_clear_particles", on)
 
 func set_hitboxes(on):
 	show_hitboxes = on
@@ -592,6 +607,7 @@ func save_options():
 			"show_last_move_indicators": show_last_move_indicators,
 			"show_community_events": show_community_events,
 			"show_selection_art": show_selection_art,
+			"fade_sprites_on_character_select": fade_sprites_on_character_select,
 			"show_playback_controls": show_playback_controls,
 			"playback_hotkeys_require_window": playback_hotkeys_require_window,
 			"show_projectile_owners": show_projectile_owners,
@@ -697,6 +713,7 @@ func get_default_player_data():
 			"show_health_count": false,
 			"show_community_events": true,
 			"show_selection_art": true,
+			"fade_sprites_on_character_select": true,
 			"show_next_turn_info_hud": false,
 			"show_next_turn_info_on_chars": true,
 		}

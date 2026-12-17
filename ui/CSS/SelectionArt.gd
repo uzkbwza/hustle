@@ -13,7 +13,7 @@ const SELECT_SFX_TRIM_DB = -10.0
 # currently unused, planned for use
 var swap_sides = false
 
-
+var _fade_active = {1: false, 2: false}
 
 func _ready():
 	for player_id in sfx_nodes:
@@ -38,6 +38,48 @@ func reset():
 		for node in sfx_nodes[player_id]:
 			node.stop()
 			node.get_node("Timer").stop()
+
+	var cs = get_parent()
+	if cs != null:
+		for id in [1, 2]:
+			_fade_active[id] = false
+			var display_node = cs.get_node_or_null("%P1Display" if id == 1 else "%P2Display")
+			if display_node != null and display_node.has_method("reset_portrait_reveal"):
+				display_node.reset_portrait_reveal()
+
+func _process(delta):
+	var cs = get_parent()
+	if cs == null:
+		return
+	var fade_enabled = Global.fade_sprites_on_character_select and Global.show_selection_art and visible
+	var weight = 1.0 - pow(0.6, delta * 60.0)
+	for id in [1, 2]:
+		var art = $"%CharacterLeft" if id == 1 else $"%CharacterRight"
+		var display_node = cs.get_node_or_null("%P1Display" if id == 1 else "%P2Display")
+		if display_node == null:
+			continue
+		var portrait = display_node.get_node_or_null("%CharacterPortrait")
+		if portrait == null:
+			continue
+		var fade_active = fade_enabled and cs.selected_characters.get(id) != null and art.texture != null and portrait.texture != null and portrait.is_visible_in_tree()
+		if not fade_active:
+			if _fade_active[id]:
+				_fade_active[id] = false
+				if display_node.has_method("reset_portrait_reveal"):
+					display_node.reset_portrait_reveal()
+			continue
+		if not _fade_active[id]:
+			_fade_active[id] = true
+			if portrait.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+				portrait.mouse_filter = Control.MOUSE_FILTER_PASS
+			if display_node.has_method("_on_portrait_mouse_entered") and portrait.get_global_rect().has_point(portrait.get_global_mouse_position()):
+				display_node._on_portrait_mouse_entered()
+		var revealed = display_node.has_method("is_portrait_revealed") and display_node.is_portrait_revealed()
+		var target = 1.0 if revealed else 0.0
+		var alpha = lerp(portrait.modulate.a, target, weight)
+		if abs(alpha - target) < 0.001:
+			alpha = target
+		portrait.modulate = Color(portrait.modulate.r, portrait.modulate.g, portrait.modulate.b, alpha)
 
 
 

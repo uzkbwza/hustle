@@ -24,11 +24,55 @@ onready var style_menu = $"%MenuLayer/StyleMenu"
 onready var random_menu = $"%MenuLayer/RandomMenu"
 onready var style_items = $"%MenuLayer/StyleMenu/StyleScroll/StyleItems"
 onready var random_items = $"%MenuLayer/RandomMenu/RandomScroll/RandomItems"
+var _portrait_hovered = false
+var _portrait_click_revealed = false
+var _portrait_hover_suppressed = false
 
 func _ready():
 	$"%PlayerLabel".text = "P1" if player_id == 1 else "P2"
 	$"%CharacterPortrait".flip_h = player_id != 1
+	var portrait = $"%CharacterPortrait"
+	if not portrait.is_connected("mouse_entered", self, "_on_portrait_mouse_entered"):
+		portrait.connect("mouse_entered", self, "_on_portrait_mouse_entered")
+	if not portrait.is_connected("mouse_exited", self, "_on_portrait_mouse_exited"):
+		portrait.connect("mouse_exited", self, "_on_portrait_mouse_exited")
+	if not portrait.is_connected("gui_input", self, "_on_portrait_gui_input"):
+		portrait.connect("gui_input", self, "_on_portrait_gui_input")
 	call_deferred("_raise_style_ui")
+
+func is_portrait_revealed() -> bool:
+	return _portrait_click_revealed or (_portrait_hovered and not _portrait_hover_suppressed)
+
+func reset_portrait_reveal():
+	_portrait_hovered = false
+	_portrait_click_revealed = false
+	_portrait_hover_suppressed = false
+	var portrait = get_node_or_null("%CharacterPortrait")
+	if portrait != null:
+		portrait.modulate.a = 1.0
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _on_portrait_mouse_entered():
+	_portrait_hovered = true
+	_portrait_hover_suppressed = false
+
+func _on_portrait_mouse_exited():
+	_portrait_hovered = false
+	_portrait_hover_suppressed = false
+
+func _on_portrait_gui_input(event):
+	if not Global.fade_sprites_on_character_select:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == BUTTON_LEFT and event.pressed:
+			if _portrait_click_revealed:
+				_portrait_click_revealed = false
+				if _portrait_hovered:
+					_portrait_hover_suppressed = true
+			else:
+				_portrait_click_revealed = true
+				_portrait_hover_suppressed = false
+			accept_event()
 
 func _raise_style_ui():
 	var center = style_buttons.get_parent()
