@@ -73,6 +73,7 @@ var relay_replay_marks = null
 var relay_spectator_timer = null
 var relay_room_code = ""
 var relay_host_pending = false
+var relay_join_pending = false
 var relay_room_info = {}
 var relay_room_chat_history = []
 var relay_match_chat_history = []
@@ -520,13 +521,16 @@ func host_game_relay(new_player_name, public=true, room_name=""):
 func join_game_relay(new_player_name, room_code):
 	if !(multiplayer_client and multiplayer_client.connected):
 		return
+	if relay_join_pending or relay_room_code != "":
+		return
+	relay_join_pending = true
 	multiplayer_host = false
 	player_name = new_player_name.substr(0, 32)
 	players = {}
 	player_name_colors = {}
 	relay_room_code = room_code.to_upper()
 	relay_room_chat_history = []
-	rpc_id(1, "player_join_game", player_name, room_code, local_name_color())
+	rpc_id(1, "player_join_game", player_name, relay_room_code, local_name_color())
 	yield(self, "relay_match_joined")
 #	rpc_("register_player", [new_player_name, get_local_id()])
 
@@ -543,7 +547,10 @@ func setup_network_ids(player_name):
 	return session_username
 
 remote func server_error(message):
+	if relay_join_pending:
+		relay_room_code = ""
 	relay_host_pending = false
+	relay_join_pending = false
 	emit_signal("game_error", message)
 
 func _reset():
@@ -553,6 +560,7 @@ func _reset():
 	multiplayer_client = null
 	multiplayer_host = false
 	relay_host_pending = false
+	relay_join_pending = false
 	direct_connect = false
 	stop_lan_hosting()
 	relay_room_code = ""
@@ -846,6 +854,7 @@ func _connected_ok():
 # Callback from SceneTree, only for clients (not server).
 func _server_disconnected():
 	relay_host_pending = false
+	relay_join_pending = false
 	emit_signal("game_error", "Server disconnected")
 	print("server disconnected")
 	if direct_connect and (Global.css_open or is_instance_valid(game)):
@@ -859,6 +868,7 @@ func _connected_fail():
 	get_tree().set_network_peer(null) # Remove peer
 	multiplayer_client = null
 	relay_host_pending = false
+	relay_join_pending = false
 	emit_signal("connection_failed")
 
 remotesync func receive_player_timer(id, timer):
@@ -1341,6 +1351,11 @@ func request_room_info(room_code):
 
 remote func receive_room_info(info):
 	if info is Dictionary:
+		# The relay server may canonicalize the code with a different case.
+		# Keep the client's room code normalized so validation and 6-char copy
+		# match the server's response.
+		if info.has("code"):
+			info["code"] = str(info["code"]).to_upper()
 		relay_room_info = info
 		var players = info.get("players", [])
 		var player_colors = info.get("player_colors", [])
@@ -1402,6 +1417,7 @@ func clear_relay_room_state():
 	relay_room_chat_history = []
 	match_live = false
 	relay_host_pending = false
+	relay_join_pending = false
 
 func reject_relay_join(message):
 	if direct_connect or steam:
@@ -1427,6 +1443,10 @@ func _stop_relay_spectating():
 	relay_spectators.clear()
 	relay_replay_marks = null
 
+func _broadcast_relay_ready_state():
+	if multiplayer_client and multiplayer_client.connected:
+		rpc_id(1, "relay", "receive_ready_state", [get_self_id(), relay_ready])
+
 func set_ready(ready):
 	if steam:
 		return
@@ -1435,8 +1455,7 @@ func set_ready(ready):
 		return
 	relay_ready = ready == true
 	emit_signal("ready_changed")
-	if multiplayer_client and multiplayer_client.connected:
-		rpc_id(1, "relay", "receive_ready_state", [get_self_id(), relay_ready])
+	_broadcast_relay_ready_state()
 
 remote func receive_ready_state(net_id, ready):
 	if steam or direct_connect:
@@ -1444,8 +1463,10 @@ remote func receive_ready_state(net_id, ready):
 	var opponent = relay_opponent_id()
 	if opponent == 0 or int(net_id) != opponent:
 		return
+	var changed = peer_ready != (ready == true)
 	peer_ready = ready == true
-	emit_signal("ready_changed")
+	if changed:
+		emit_signal("ready_changed")
 
 func request_ready_state():
 	if steam or direct_connect:
@@ -1456,8 +1477,7 @@ func request_ready_state():
 remote func receive_ready_request():
 	if steam or direct_connect:
 		return
-	if multiplayer_client and multiplayer_client.connected:
-		rpc_id(1, "relay", "receive_ready_state", [get_self_id(), relay_ready])
+	_broadcast_relay_ready_state()
 
 remotesync func lan_set_ready(net_id, ready):
 	lan_ready[int(net_id)] = ready == true
@@ -1936,6 +1956,9 @@ remotesync func register_player(new_player_name, id, version):
 			players.erase(existing_id)
 	players[id] = new_player_name
 	emit_signal("player_list_changed")
+	if !steam and !direct_connect and relay_opponent_id() != 0:
+		_broadcast_relay_ready_state()
+		request_ready_state()
 
 remotesync func sync_ids(network_ids):
 	if !steam and !direct_connect and players.size() < 2:
@@ -2058,16 +2081,20 @@ remote func test_relay():
 	print("relay test")
 
 remote func room_join_confirm():
+	relay_join_pending = false
+	relay_room_code = relay_room_code.to_upper()
 	emit_signal("relay_match_joined")
 
 remote func room_join_deny(message):
 	relay_room_code = ""
 	relay_host_pending = false
+	relay_join_pending = false
 	emit_signal("game_error", message)
 
 remote func receive_match_id(match_id):
 	print("received match id: %s" % [match_id])
 	relay_host_pending = false
+	relay_join_pending = false
 	relay_room_code = str(match_id).to_upper()
 	rpc_id(1, "set_match_version", Global.VERSION)
 	emit_signal("match_code_received", match_id)

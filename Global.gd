@@ -830,6 +830,28 @@ func _restore_character_select_owners(css: Node, scene_root_owner: Node) -> void
 		for child in node.get_children():
 			queue.append(child)
 
+const PLAY_STORE_INSTALLER := "com.android.vending"
+const INSTALL_SOURCE_FILE := "user://install_source.txt"
+
+func is_suspicious_install() -> bool:
+	if not (OS.has_feature("mobile") and OS.get_name() == "Android"):
+		return false
+	if OS.is_debug_build() or OS.has_feature("editor") or not OS.has_feature("standalone"):
+		return false
+	if Steam.is_native() or "steam" in str(VERSION).to_lower():
+		return false
+	var file = File.new()
+	if not file.file_exists(INSTALL_SOURCE_FILE):
+		return false
+	if file.open(INSTALL_SOURCE_FILE, File.READ) != OK:
+		return false
+	var source = file.get_as_text().strip_edges()
+	file.close()
+	return _install_source_is_suspicious(source)
+
+func _install_source_is_suspicious(source: String) -> bool:
+	return source != "" and source != PLAY_STORE_INSTALLER
+
 # Strip the build-channel suffix off VERSION so "1.10.0-steam-unstable"
 # compares cleanly against MOD_DISABLE_VERSIONS entries like "1.10.0".
 func current_base_version() -> String:

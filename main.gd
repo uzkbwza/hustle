@@ -324,15 +324,6 @@ func _on_match_ready(data):
 	emit_signal("game_started")
 
 func _load_replay_chars_and_wait(match_data):
-	var loading_rect = $"%SteamLobby".get_node_or_null("ReplayLoadingRect")
-	var label = null
-	if loading_rect:
-		label = loading_rect.get_node_or_null("ReplayLoadingLabel")
-		loading_rect.show()
-		if label:
-			label.text = "Loading replay characters..."
-		yield(get_tree(), "idle_frame")
-		yield(get_tree(), "idle_frame")
 	var css = _Global.css_instance
 	var my_side = Network.player_id
 	for player_id in [1, 2]:
@@ -340,13 +331,6 @@ func _load_replay_chars_and_wait(match_data):
 		if !css.isCustomChar(char_name):
 			continue
 		var is_mine = (player_id == my_side)
-		if label:
-			if is_mine:
-				label.text = "Loading your character: " + css.getCharName(char_name) + "..."
-			else:
-				label.text = "Loading opponent's character: " + css.getCharName(char_name) + "..."
-		yield(get_tree(), "idle_frame")
-		yield(get_tree(), "idle_frame")
 		var idx = css.char_index_for(char_name)
 		if idx != null:
 			css.start_char_load(idx, !is_mine)
@@ -357,15 +341,9 @@ func _load_replay_chars_and_wait(match_data):
 	# Spectators have no opponent to handshake with — signal_replay_mods_loaded
 	# returns early when OPPONENT_ID == 0, so the wait loop would hang forever.
 	if not match_data.get("spectating") and Network.steam:
-		if label:
-			label.text = "Waiting for opponent to load their character..."
-		yield(get_tree(), "idle_frame")
 		SteamLobby.signal_replay_mods_loaded()
 		while not SteamLobby.remote_replay_mods_loaded:
 			yield(get_tree(), "idle_frame")
-	if loading_rect:
-		loading_rect.hide()
-
 
 func show_lobby():
 	$"%DirectConnectLobby".show()

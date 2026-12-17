@@ -294,6 +294,7 @@ func _add_element(node, kind, use_clamp: bool, weight: float, position = null, r
 		if node is Control:
 			rec["orig_size"] = node.rect_size
 			rec["orig_margin"] = Rect2(node.margin_left, node.margin_top, node.margin_right, node.margin_bottom)
+			rec["base_combined"] = node.get_combined_minimum_size()
 		_elements[id] = rec
 		if not node.is_connected("tree_exiting", self, "_on_element_exiting"):
 			node.connect("tree_exiting", self, "_on_element_exiting", [id])
@@ -407,7 +408,10 @@ func _apply_element(rec):
 	if not (orig is Vector2):
 		return
 	node.rect_min_size = orig
-	var combined = node.get_combined_minimum_size()
+	var combined = rec.get("base_combined", null)
+	if not (combined is Vector2):
+		combined = node.get_combined_minimum_size()
+		rec["base_combined"] = combined
 	var gain = Vector2(SIZE_SCALE, SIZE_SCALE)
 	var target
 	if rec.clamp:

@@ -405,21 +405,6 @@ text = "Loading mods..."
 align = 1
 valign = 1
 
-[node name="ReplayLoadingRect" type="ColorRect" parent="."]
-unique_name_in_owner = true
-visible = false
-anchor_right = 1.0
-anchor_bottom = 1.0
-color = Color( 0, 0, 0, 0.901961 )
-
-[node name="ReplayLoadingLabel" type="Label" parent="ReplayLoadingRect"]
-unique_name_in_owner = true
-anchor_right = 1.0
-anchor_bottom = 1.0
-text = "Loading replay characters..."
-align = 1
-valign = 1
-
 [node name="ChallengeDialogScreen" type="ColorRect" parent="."]
 unique_name_in_owner = true
 visible = false

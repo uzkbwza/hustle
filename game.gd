@@ -659,8 +659,8 @@ func start_game(singleplayer: bool, match_data: Dictionary):
 	apply_hitboxes([p1,p2])
 	if !ReplayManager.resimulating:
 		show_state()
-	if ReplayManager.playback and !ReplayManager.resimulating and !is_ghost:
-		yield(get_tree().create_timer(0.5 if !ReplayManager.replaying_ingame else 0.25), "timeout")
+	if ReplayManager.playback and !ReplayManager.resimulating and !ReplayManager.replaying_ingame and !is_ghost:
+		yield(get_tree().create_timer(0.5), "timeout")
 	game_started = true
 	if !is_ghost:
 		if SteamLobby.is_fighting():

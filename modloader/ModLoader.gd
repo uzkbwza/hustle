@@ -118,6 +118,10 @@ func _init():
 		_modded_file["lastLaunchOk"] = true
 		_write_modded_json(_modded_file)
 
+	if Global.is_suspicious_install():
+		_mods_load_reason = "mods disabled for unverified install"
+		return
+
 	# Version-transition gate: first launch on a MOD_DISABLE_VERSIONS entry
 	# (with an existing save) skips mod loading this session and flips
 	# modsEnabled off in modded.json so the user has to deliberately

@@ -4,8 +4,6 @@ const UPDATE_URL := "https://raw.githubusercontent.com/uzkbwza/hustle/main/Globa
 const PLAY_STORE_PACKAGE := "ivysly.hustle"
 const PLAY_STORE_MARKET_URL := "market://details?id=" + PLAY_STORE_PACKAGE
 const PLAY_STORE_WEB_URL := "https://play.google.com/store/apps/details?id=" + PLAY_STORE_PACKAGE
-const PLAY_STORE_INSTALLER := "com.android.vending"
-const INSTALL_SOURCE_FILE := "user://install_source.txt"
 const SESSION_FLAG := "hustle_update_reminder_checked"
 const REQUEST_TIMEOUT := 20.0
 
@@ -46,23 +44,8 @@ func _is_editor_build():
 func _is_steam_build():
 	return Steam.is_native() or "steam" in str(Global.VERSION).to_lower()
 
-func _read_install_source():
-	var f = File.new()
-	if not f.file_exists(INSTALL_SOURCE_FILE):
-		return null
-	if f.open(INSTALL_SOURCE_FILE, File.READ) != OK:
-		return null
-	var source = f.get_as_text().strip_edges()
-	f.close()
-	return source
-
 func _is_suspicious_install():
-	if not _is_android() or OS.is_debug_build() or _is_editor_build() or _is_steam_build():
-		return false
-	var source = _read_install_source()
-	if source == null or source == "":
-		return false
-	return source != PLAY_STORE_INSTALLER
+	return Global.is_suspicious_install()
 
 func _show_suspicious_install():
 	_blocking = true
@@ -82,11 +65,31 @@ func _show_suspicious_install():
 	raise()
 	get_tree().paused = true
 
-func _show_blocker():
-	if _blocker != null and is_instance_valid(_blocker):
-		raise()
+func _ensure_blocker_on_top():
+	if not _blocking or not is_inside_tree() or not is_instance_valid(_blocker):
 		return
 	var parent = get_parent()
+	if parent == null or _blocker.get_parent() != parent:
+		return
+	# Controls have no z_index in Godot 3; draw order is sibling order. Keep
+	# the blocker immediately below this dialog at the end of the parent so
+	# menu startup code raising other siblings cannot cover the block screen.
+	var count = parent.get_child_count()
+	if get_index() != count - 1 or _blocker.get_index() != count - 2:
+		_blocker.raise()
+		raise()
+
+func _process(_delta):
+	_ensure_blocker_on_top()
+
+func _show_blocker():
+	if _blocker != null and is_instance_valid(_blocker):
+		_blocker.show()
+		_ensure_blocker_on_top()
+		return
+	var parent = get_parent()
+	if parent == null:
+		return
 	_blocker = TextureRect.new()
 	_blocker.texture = load("res://splash.png")
 	_blocker.expand = true
@@ -95,7 +98,7 @@ func _show_blocker():
 	_blocker.pause_mode = Node.PAUSE_MODE_PROCESS
 	parent.add_child(_blocker)
 	_blocker.set_anchors_and_margins_preset(Control.PRESET_WIDE)
-	raise()
+	_ensure_blocker_on_top()
 
 func _unhandled_input(event):
 	if not _blocking:

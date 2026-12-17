@@ -395,7 +395,9 @@ func _on_host_pressed():
 		Network.setup_network_ids(player_name)
 		Network.host_game_relay(player_name, $"%PublicButton".pressed, room_name)
 		var room_code = yield(Network, "match_code_received")
-		_enter_room_view(room_code)
+		if Network.relay_room_code != "":
+			room_code = Network.relay_room_code
+		_enter_room_view(str(room_code).to_upper())
 	show_match_list = false
 	start_button.hide()
 	start_button.disabled = true
@@ -405,6 +407,8 @@ func _on_host_pressed():
 func _on_join_pressed():
 	if name_edit.text == "":
 		_flash_invalid_name()
+		return
+	if !direct_connect and (Network.relay_join_pending or Network.relay_room_code != ""):
 		return
 	_set_error("")
 	host_button.disabled = true
@@ -557,6 +561,7 @@ func _exit_room_view():
 
 func _enter_room_view(code, spectating=false):
 	resume_spectate = false
+	code = str(code).strip_edges().to_upper()
 	current_room_code = code
 	_hide_browse_ui()
 	$"%RefreshTimer".stop()
@@ -862,13 +867,38 @@ func _relay_is_fighter() -> bool:
 		return false
 	return info.get("players", []).has(Network.player_name)
 
+func _room_name_matches(list, name: String) -> bool:
+	var wanted = name.strip_edges().to_lower()
+	if wanted == "":
+		return false
+	for entry in list:
+		if str(entry).strip_edges().to_lower() == wanted:
+			return true
+	return false
+
+func _local_room_names() -> Array:
+	var names = []
+	if Network.player_name != null and str(Network.player_name) != "":
+		names.append(str(Network.player_name))
+	if Network.session_username != null and str(Network.session_username) != "":
+		names.append(str(Network.session_username))
+	return names
+
 func _update_room_role_ui(info):
 	if direct_connect or !is_instance_valid(ready_button):
 		return
 	var players = info.get("players", [])
 	var spectators = info.get("spectators", [])
-	var is_fighter = players.has(Network.player_name)
-	var is_spectator = spectators.has(Network.player_name) or (!is_fighter and current_room_code != "")
+	var is_fighter = false
+	var is_spectator = false
+	for local_name in _local_room_names():
+		if _room_name_matches(players, local_name):
+			is_fighter = true
+			break
+		if _room_name_matches(spectators, local_name):
+			is_spectator = true
+	if !is_fighter and !is_spectator:
+		is_spectator = current_room_code != ""
 	var both_ready = is_fighter and Network.relay_opponent_id() != 0 and Network.relay_ready and Network.peer_ready
 	var ready_count = (1 if Network.relay_ready else 0) + (1 if Network.peer_ready else 0)
 
@@ -1136,8 +1166,9 @@ func _on_relay_match_joined():
 	if !showing:
 		Network.leave_match()
 		return
-	if current_room_code != "":
-		_enter_room_view(current_room_code)
+	var code = Network.relay_room_code if Network.relay_room_code != "" else current_room_code
+	if str(code) != "":
+		_enter_room_view(code)
 
 func _on_leave_room_pressed():
 	if direct_connect:
@@ -1310,7 +1341,8 @@ func _on_room_info_received(info):
 		return
 	if !(info is Dictionary):
 		return
-	if info.get("code", "") != current_room_code:
+	var info_code = str(info.get("code", "")).strip_edges().to_upper()
+	if info_code != current_room_code:
 		return
 	if !info.get("exists", false):
 		if is_instance_valid(room_lobby) and room_lobby.visible and current_room_code != "":
@@ -1327,21 +1359,37 @@ func _on_room_info_received(info):
 		_update_room_role_ui(info)
 		if is_instance_valid(replay_challenge_button):
 			replay_challenge_button.visible = _relay_can_challenge()
+		if not Network.match_live and not Network.peer_ready and Network.relay_opponent_id() != 0:
+			Network.request_ready_state()
 
 func _format_players(players):
-	var text = "Players\n"
-	if players.size() == 0:
-		text += "  (waiting for players)\n"
+	var seen = {}
+	var unique = []
 	for p in players:
-		text += "  " + str(p) + "\n"
+		var name = str(p)
+		if not seen.has(name):
+			seen[name] = true
+			unique.append(name)
+	var text = "Players\n"
+	if unique.size() == 0:
+		text += "  (waiting for players)\n"
+	for p in unique:
+		text += "  " + p + "\n"
 	return text
 
 func _format_spectators(spectators):
-	var text = "Spectators\n"
-	if spectators.size() == 0:
-		text += "  (none)\n"
+	var seen = {}
+	var unique = []
 	for s in spectators:
-		text += "  " + str(s) + "\n"
+		var name = str(s)
+		if not seen.has(name):
+			seen[name] = true
+			unique.append(name)
+	var text = "Spectators\n"
+	if unique.size() == 0:
+		text += "  (none)\n"
+	for s in unique:
+		text += "  " + s + "\n"
 	return text
 
 func _versions_match(version) -> bool:

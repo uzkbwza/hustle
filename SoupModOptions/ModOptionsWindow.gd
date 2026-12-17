@@ -6,14 +6,27 @@ var menus:Dictionary = {}
 
 # Called when the node enters the scene tree for the first time.
 func _ready():
+	hide()
 	hint_tooltip=""
 	ModOptions = load("res://SoupModOptions/ModOptions.gd").new()
 	ModOptions.menu = self
-	get_tree().get_current_scene().call_deferred("add_child", ModOptions, true)
+	call_deferred("_attach_mod_options")
 	$"%CloseButton".connect("pressed", self, "_close_clicked")
 	UIManager.register_menu(self, [$"%CloseButton", $"%Tabs", $"%MenuContainer"])
 	hide()
-	
+
+func _attach_mod_options():
+	if not is_instance_valid(ModOptions):
+		return
+	var scene = get_tree().current_scene
+	if scene == null:
+		scene = get_parent()
+		if scene != null:
+			scene = scene.get_parent()
+	if scene != null:
+		scene.add_child(ModOptions, true)
+
+
 
 func clear_menu():
 	for tab in $"%Tabs".get_children():
