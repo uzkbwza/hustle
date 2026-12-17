@@ -54,18 +54,21 @@ func _is_character_installed(raw_name):
 	return false
 
 func show_data():
-	var meta = ReplayManager.load_replay_metadata(path)
-	if !meta.get("has_version", false):
+	var match_data = ReplayManager.load_replay(path)
+	if !("version" in match_data):
 		yield(get_tree(), "idle_frame")
 		emit_signal("data_updated")
 		return
-	version = str(meta.get("version", ""))
+	version = str(match_data["version"])
 	$"%VersionLabel".show()
 	$"%VersionLabel".text = version
-	if meta.get("has_selected_characters", false):
-		var raw1 = meta.get("p1_name", null)
-		var raw2 = meta.get("p2_name", null)
-		$"%MatchupLabel".text = _pretty(raw1) + " vs " + _pretty(raw2)
+	if match_data.has("selected_characters"):
+		var sc = match_data.selected_characters
+		var p1_name = _pretty(sc[1].name) if sc.has(1) and sc[1].has("name") else "?"
+		var p2_name = _pretty(sc[2].name) if sc.has(2) and sc[2].has("name") else "?"
+		$"%MatchupLabel".text = p1_name + " vs " + p2_name
+		var raw1 = sc[1].name if sc.has(1) and sc[1].has("name") else null
+		var raw2 = sc[2].name if sc.has(2) and sc[2].has("name") else null
 		has_missing_character = !_is_character_installed(raw1) or !_is_character_installed(raw2)
 		if has_missing_character:
 			modulate = Color(1, 0.45, 0.45)

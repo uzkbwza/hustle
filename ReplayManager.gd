@@ -40,6 +40,12 @@ func init():
 		}
 	}
 
+	playback = false
+	resimulating = false
+	resim_tick = null
+	play_full = false
+	replaying_ingame = false
+
 func frame_ids():
 	return [1, 2]
 
@@ -247,16 +253,22 @@ func load_replays(autosave=true, backups=true):
 			"path": path,
 			"modified": modified,
 		}
-		if ".replay" in path:
-			replay_paths[path.get_file().get_basename()] = data
+		if path.get_extension().to_lower() != "replay":
+			continue
+		replay_paths[path.get_file().get_basename()] = data
 		replay_file.close()
 	return replay_paths
 
 func load_replay(path):
 	var file = File.new()
-	file.open(path, File.READ)
-	var data: Dictionary = file.get_var()
-	frames = data.frames
+	if file.open(path, File.READ) != OK:
+		return {}
+	var loaded = file.get_var()
+	file.close()
+	if !(loaded is Dictionary):
+		return {}
+	var data: Dictionary = loaded
+	frames = data.get("frames", frames)
 	var match_data = data.duplicate(true)
 	match_data.erase("frames")
 	_strip_spectator_data(match_data)

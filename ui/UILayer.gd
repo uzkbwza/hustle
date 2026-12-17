@@ -1511,6 +1511,8 @@ func _refresh_replay_button_colors():
 
 func _load_replay_from_button(path):
 	var match_data = ReplayManager.load_replay(path)
+	if match_data.empty():
+		return
 	$"%ReplayWindow".hide()
 	if replay_picker_for_challenge:
 		replay_picker_for_challenge = false
@@ -1590,6 +1592,7 @@ func reset_ui():
 	$"%OpponentDisconnectedLabel".hide()
 	_bottom_adjustments_mode = false
 	_bottom_collapsed = false
+	$"%BottomBar".reset_layout()
 	_apply_bottom_bar_visibility(false)
 	for buttons in [p1_action_buttons, p2_action_buttons]:
 		if is_instance_valid(buttons):
@@ -1852,8 +1855,8 @@ func _steam_multiplayer_available() -> bool:
 
 func open_steam_lobbies():
 	SteamLobby.leave_Lobby()
-	$"%Lobby".hide()
-	$"%DirectConnectLobby".hide()
+	$"%Lobby".leave_lobby()
+	$"%DirectConnectLobby".leave_lobby()
 	$"%SteamLobby".hide()
 	$"%SteamLobbyList".show()
 	hide_main_menu()
@@ -1861,7 +1864,7 @@ func open_steam_lobbies():
 func open_relay_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
-	$"%DirectConnectLobby".hide()
+	$"%DirectConnectLobby".leave_lobby()
 	$"%SteamLobby".hide()
 	$"%Lobby".show()
 	hide_main_menu()
@@ -1869,7 +1872,7 @@ func open_relay_lobbies():
 func open_direct_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
-	$"%Lobby".hide()
+	$"%Lobby".leave_lobby()
 	$"%SteamLobby".hide()
 	$"%DirectConnectLobby".show()
 	hide_main_menu()
