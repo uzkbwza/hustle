@@ -32,8 +32,8 @@ void fragment() {
 	}
 	
 	if (use_outline && col.a == 0.0) {
-		float size_x = 1.0 / float(textureSize(TEXTURE, 0).x);
-		float size_y = 1.0 / float(textureSize(TEXTURE, 0).y);
+		float size_x = TEXTURE_PIXEL_SIZE.x;
+		float size_y = TEXTURE_PIXEL_SIZE.y;
 
 		float alpha = 0.0;
 

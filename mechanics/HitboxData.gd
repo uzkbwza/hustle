@@ -208,6 +208,3 @@ func _init(state):
 
 	if damage_in_combo == -1:
 		damage_in_combo = damage
-
-func is_projectile():
-	return is_projectile()

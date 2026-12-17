@@ -321,6 +321,24 @@ func _copy_state_variables_to(o: BaseObj):
 		else:
 			o.set(variable, v)
 
+func _copy_visual_node_to(a, b):
+	if a == null or b == null:
+		return
+	for prop in ["position", "rotation", "scale", "skew", "visible", "modulate", "self_modulate", "flip_h", "flip_v", "offset", "centered"]:
+		if prop in a and prop in b:
+			b.set(prop, a.get(prop))
+
+func _copy_visual_state_to(o: BaseObj):
+	_copy_visual_node_to(flip, o.flip)
+	_copy_visual_node_to(sprite, o.sprite)
+	_copy_visual_node_to(particles, o.particles)
+	var sprite_parent = sprite.get_parent()
+	var o_sprite_parent = o.sprite.get_parent()
+	if sprite_parent != null and o_sprite_parent != null and sprite_parent != o_sprite_parent:
+		for sprite_child in sprite_parent.get_children():
+			if sprite_child is AnimatedSprite and sprite_child != sprite:
+				_copy_visual_node_to(sprite_child, o_sprite_parent.get_node_or_null(sprite_child.name))
+
 func copy_to(o: BaseObj):
 	if !initialized:
 		init()
@@ -365,16 +383,6 @@ func copy_to(o: BaseObj):
 #	o.set_pos(get_pos().x, get_pos().y)
 #	o.set_facing(get_facing_int())
 	o.update_data()
-	o.sprite.rotation = sprite.rotation
-	o.sprite.visible = sprite.visible
-	var sprite_parent = sprite.get_parent()
-	var o_sprite_parent = o.sprite.get_parent()
-	if sprite_parent != null and o_sprite_parent != null and sprite_parent != o_sprite_parent:
-		for sprite_child in sprite_parent.get_children():
-			if sprite_child is AnimatedSprite and sprite_child != sprite:
-				var o_sprite_child = o_sprite_parent.get_node_or_null(sprite_child.name)
-				if o_sprite_child != null:
-					o_sprite_child.visible = sprite_child.visible
 	o.set_facing(get_facing_int())
 	var pos = get_pos()
 	for i in range(hitboxes.size()):
@@ -398,6 +406,7 @@ func copy_to(o: BaseObj):
 	if is_instance_valid(chara) and is_instance_valid(o.chara):
 		chara.copy_to(o.chara)
 	o.set_facing(get_facing_int())
+	_copy_visual_state_to(o)
 	# Explicit vel re-sync. Some states' _enter mutate cross-character chara
 	# state — e.g. StickyBombThrow._enter calls host.opponent.reset_momentum(),
 	# which clobbers the opponent's chara vel during the ghost change_state
