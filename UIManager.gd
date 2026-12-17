@@ -124,6 +124,7 @@ func register_menu(menu, elements: Array = []) -> void:
 			menu.connect("tree_exiting", self, "_on_menu_exiting", [id])
 	for el in elements:
 		_dispatch_element(el)
+	_prune_dead()
 	for eid in _elements:
 		var rec = _elements[eid]
 		if rec.menu == 0 and _is_under(menu, rec):
@@ -166,8 +167,12 @@ func unregister_menu(menu: Control) -> void:
 	_forget_elements_under(menu, true)
 
 func _on_menu_exiting(id):
+	var menu_rec = _menus.get(id, null)
+	var menu = menu_rec.get_ref() if menu_rec != null else null
+	if menu != null and is_instance_valid(menu) and not menu.is_queued_for_deletion():
+		return
 	_menus.erase(id)
-	for eid in _elements.keys():
+	for eid in _elements:
 		if _elements[eid].menu == id:
 			_elements[eid].menu = 0
 
@@ -270,6 +275,9 @@ func _add_element(node, kind, use_clamp: bool, weight: float, position = null, r
 		return
 	var id = node.get_instance_id()
 	var rec = _elements.get(id)
+	if rec != null and rec.node.get_ref() == null:
+		_elements.erase(id)
+		rec = null
 	if rec == null:
 		rec = {
 			"node": weakref(node),
@@ -312,12 +320,29 @@ func _owning_menu(node):
 	while n != null:
 		var id = n.get_instance_id()
 		if _menus.has(id):
-			return id
+			var menu = _menus[id].get_ref()
+			if menu != null and is_instance_valid(menu):
+				return id
+			_menus.erase(id)
 		n = n.get_parent()
 	return 0
 
+func _prune_dead():
+	for id in _elements.keys():
+		if _elements[id].node.get_ref() == null:
+			_elements.erase(id)
+	for id in _menus.keys():
+		var menu = _menus[id].get_ref()
+		if menu == null or not is_instance_valid(menu):
+			_menus.erase(id)
+
 func _on_element_exiting(id):
-	_elements.erase(id)
+	var rec = _elements.get(id)
+	if rec == null:
+		return
+	var node = rec.node.get_ref()
+	if node == null or not is_instance_valid(node) or node.is_queued_for_deletion():
+		_elements.erase(id)
 
 func _forget_elements_under(menu, restore: bool):
 	for eid in _elements.keys():
@@ -329,6 +354,7 @@ func _forget_elements_under(menu, restore: bool):
 			_elements.erase(eid)
 
 func _apply_menu(menu):
+	_prune_dead()
 	for eid in _elements:
 		var rec = _elements[eid]
 		if rec.menu == menu.get_instance_id() or _is_under(menu, rec):
@@ -337,10 +363,12 @@ func _apply_menu(menu):
 				_apply_element(rec)
 
 func _apply_all():
+	_prune_dead()
 	for eid in _elements:
 		_apply_element(_elements[eid])
 
 func _restore_all():
+	_prune_dead()
 	for eid in _elements:
 		_restore_element(_elements[eid])
 	for eid in _elements:

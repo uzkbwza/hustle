@@ -1333,9 +1333,10 @@ func _format_spectators(spectators):
 	return text
 
 func _versions_match(version) -> bool:
-	var v = str(version)
-	if v == "" or v == "unknown":
-		return true
+	var v = str(version).strip_edges()
+	var lower = v.to_lower()
+	if lower == "" or lower == "unknown":
+		return false
 	return Global.base_version(v) == Global.base_version(Global.VERSION)
 
 func _match_entry_for_code(code):
@@ -1425,7 +1426,6 @@ func _filtered_match_list(list):
 	var query = $"%CodeSearch".text.strip_edges().to_lower()
 	var same_version = $"%FilterIncompatibleButton".pressed
 	var include_full = $"%FilterFullButton".pressed
-	var base_version = Global.base_version(Global.VERSION)
 	var filtered = []
 	for entry in list:
 		if !(entry is Dictionary):
@@ -1436,7 +1436,7 @@ func _filtered_match_list(list):
 			continue
 		if same_version:
 			var version = str(entry.get("version", ""))
-			if version == "" or Global.base_version(version) != base_version:
+			if !_versions_match(version):
 				continue
 		var custom_characters = bool(entry.get("charloader_enabled", true))
 		if custom_characters and !show_custom_character_lobbies:
