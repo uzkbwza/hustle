@@ -472,13 +472,15 @@ func get_character_data(button):
 
 func get_portrait_data(button):
 	var data = {}
-	var scene = button.character_scene.instance()
 	data["border_portrait"] = null
 	data["border_background"] = null
 	data["use_custom_default_extra"] = false
 	data["custom_default_extra_1"] = Color.white
 	data["custom_default_extra_2"] = Color.white
 	data["select_sfx"] = []
+	var scene = button.character_scene.instance() if button.character_scene else null
+	if scene == null:
+		return data
 	if "border_portrait" in scene:
 		data["border_portrait"] = scene.border_portrait
 		data["border_background"] = scene.border_background
@@ -921,10 +923,12 @@ func addCharButton(_name, _charPath, _bttName = ""):
 #		if (_Global.default_chars + customCharNumber > 5):
 #			self.get_node("HBoxContainer").set_position(Vector2(0, -50))
 
-# the loadListChar function loads the character from the given index in the charList array.
-# also acts as an issue catcher, returns an array of missing files (or an empty array if there aren't any)
-# missing files can either be .png.import/.wav.import files or missing audio files in the .import folder, given that currently there's only support for .wav conversion
-func loadListChar(index, hideName = false): # hide name parameter is for online, to not reveal the other player's choice
+# Loads the resources for a character in charList (imports, textures and the
+# PackedScene) and returns missing files (or [] on success). Safe to call from
+# the character loading worker thread: it does not touch the scene tree,
+# Global state, or loadedChars. Callers apply the result on the main thread
+# via _finish_char_load() (or loadListChar() for direct main-thread callers).
+func _prepare_list_char(index, hideName = false):
 	currentlyLoading = true
 	_loaded_char_capped = false
 	var _name = charList[index][0]
@@ -937,19 +941,16 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 		currentlyLoading = false
 		return []
 
-	loadingLabel_start() # little message at the corner of the screen that shows up saying "Character Loaded"
-	
 	var displayName = curFighter if !hideName else "Opponent's Character"
 
 	var miss = _createImportFiles(curModFolder, displayName, _charPath) # this function will return the missing files array, it also updates the loading percent
-	
+
 	loadingText = "Loading " + getCharName(displayName) + " scene..."
 
 	if (miss != []):
 		errorMessage[curFighter] = "ERROR - these files are missing:"
 		for f in miss:
 			errorMessage[curFighter] += "\n" + f
-		loadingLabel_stop()
 		return miss
 
 	var preloaded = _preload_textures(_charPath, curModFolder)
@@ -958,16 +959,36 @@ func loadListChar(index, hideName = false): # hide name parameter is for online,
 	_loaded_char_path = _charPath
 	if _loaded_char_packed == null:
 		errorMessage[curFighter] = "ERROR - scene failed to load:\n" + _charPath
-		loadingLabel_stop()
 		return [_charPath]
-	
-	var target = bttContainer.get_node_or_null(curFighter)
-	if target != null:
-		target.character_scene = _loaded_char_packed
-	loadedChars.append(curFighter)
-	Global.name_paths[curFighter] = _charPath
-	
+
 	return []
+
+
+
+func _apply_loaded_char(fighter, char_path, packed):
+	var target = bttContainer.get_node_or_null(fighter)
+	var loaded_scene = _instance_loaded_char(packed, char_path, fighter)
+	if loaded_scene == null:
+		return null
+	if target != null:
+		target.character_scene = loaded_scene
+	if not (fighter in loadedChars):
+		loadedChars.append(fighter)
+		Global.name_paths[fighter] = char_path
+	return loaded_scene
+
+
+
+func loadListChar(index, hideName = false): # hide name parameter is for online, to not reveal the other player's choice
+	var miss = _prepare_list_char(index, hideName)
+	if (miss == []):
+		if not (curFighter in loadedChars):
+			loadingLabel_start() # little message at the corner of the screen that shows up saying "Character Loaded"
+			_apply_loaded_char(curFighter, _loaded_char_path, _loaded_char_packed)
+	else:
+		loadingLabel_start()
+		loadingLabel_stop()
+	return miss
 
 
 
@@ -1007,6 +1028,7 @@ func start_char_load(index, hideName = false, button = null):
 			return
 		loadThread.wait_to_finish()
 	_load_worker_done = false
+	loadingLabel_start() # little message at the corner of the screen that shows up saying "Character Loaded"
 	if CHAR_LOAD_THREAD:
 		loadThread = Thread.new()
 		loadThread.start(self, "_load_queue_worker", null)
@@ -1025,7 +1047,7 @@ func _load_queue_worker(_unused = null):
 				return
 			_load_worker_done = false
 		var job = _load_queue.pop_front()
-		var miss = loadListChar(job[0], job[1])
+		var miss = _prepare_list_char(job[0], job[1])
 		var capped = _loaded_char_capped
 		var loaded_scene = null
 		if miss == []:
@@ -1036,6 +1058,17 @@ func _load_queue_worker(_unused = null):
 
 
 func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = false):
+	if miss == []:
+		var target = button
+		if target == null and bttContainer.has_node(fighter):
+			target = bttContainer.get_node(fighter)
+		if loaded_scene != null and target != null:
+			target.character_scene = loaded_scene
+		if loaded_scene != null and not (fighter in loadedChars):
+			loadedChars.append(fighter)
+			Global.name_paths[fighter] = char_path
+	else:
+		loadingLabel_stop()
 	if button != null:
 		_on_button_mouse_entered(button)
 	_update_import_warning()
@@ -1382,15 +1415,13 @@ func net_async_loadOtherChar():
 	for c in selected_characters.values():
 		if (c != null):
 			if (isCustomChar(c.name)):
-				var miss = loadListChar(name_to_index[c.name], true)
+				var miss = _prepare_list_char(name_to_index[c.name], true)
 				var loaded_scene = null
 				if miss == []:
 					loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 				_load_finishes_pending += 1
 				call_deferred("_finish_char_load", null, miss, loaded_scene, _loaded_char_path, curFighter)
 				loadingText = "Character Loaded"
-				loadingLabel_vanish()
-				currentlyLoading = false
 
 	if !Network.multiplayer_host:
 		net_sendPacket("go_button_activate")
