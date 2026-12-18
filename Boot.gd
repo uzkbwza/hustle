@@ -28,7 +28,7 @@ var _stalled = false
 func _ready():
 	_start_ms = OS.get_ticks_msec()
 	_normal_time_color = _elapsed_label.get_color("font_color")
-	_version_label.text = str(Global.VERSION)
+	_version_label.text = str(Global.VERSION + Global.HOTFIX)
 	var border = get_node_or_null("/root/BorderManager")
 	if border != null:
 		border.set_border_color(1, Color(0, 0, 0))
