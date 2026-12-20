@@ -2303,6 +2303,11 @@ const RELAY_SIGNALS := {
 var _native = null
 var _native_methods = {}
 var _init_result = null
+const AVATAR_CACHE_LIMIT := 256
+const AVATAR_REQUEST_TIMEOUT_MS := 30000
+var _avatar_textures = {}
+var _avatar_requests = {}
+var _avatar_cache_order = []
 
 
 func _init() -> void:
@@ -2390,6 +2395,9 @@ func _relay2(a, b, signal_name) -> void:
 
 
 func _relay3(a, b, c, signal_name) -> void:
+	if signal_name == "avatar_loaded":
+		_on_native_avatar_loaded(a, b, c)
+		return
 	emit_signal(signal_name, a, b, c)
 
 
@@ -2440,7 +2448,53 @@ func getFriendPersonaName(steam_id: int):
 
 
 func getPlayerAvatar(size: int = 2, steam_id: int = 0):
+	if steam_id != 0:
+		if _avatar_textures.has(steam_id):
+			return
+		var now = OS.get_ticks_msec()
+		var requested_at = int(_avatar_requests.get(steam_id, 0))
+		if requested_at != 0 and now - requested_at < AVATAR_REQUEST_TIMEOUT_MS:
+			return
+		if _avatar_requests.size() >= AVATAR_CACHE_LIMIT:
+			for id in _avatar_requests.keys():
+				if now - int(_avatar_requests[id]) >= AVATAR_REQUEST_TIMEOUT_MS:
+					_avatar_requests.erase(id)
+		if _avatar_requests.size() >= AVATAR_CACHE_LIMIT:
+			for id in _avatar_requests.keys():
+				_avatar_requests.erase(id)
+				break
+		_avatar_requests[steam_id] = now
 	_forward("getPlayerAvatar", [size, steam_id])
+
+
+func get_cached_player_avatar(steam_id: int):
+	if !_avatar_textures.has(steam_id):
+		return null
+	_avatar_cache_order.erase(steam_id)
+	_avatar_cache_order.append(steam_id)
+	return _avatar_textures[steam_id]
+
+
+func _cache_avatar_texture(steam_id: int, texture: ImageTexture) -> void:
+	if _avatar_textures.has(steam_id):
+		_avatar_cache_order.erase(steam_id)
+	_avatar_textures[steam_id] = texture
+	_avatar_cache_order.append(steam_id)
+	while _avatar_cache_order.size() > AVATAR_CACHE_LIMIT:
+		var old_id = _avatar_cache_order.pop_front()
+		_avatar_textures.erase(old_id)
+
+
+func _on_native_avatar_loaded(avatar_id, size, data) -> void:
+	if avatar_id != 0:
+		_avatar_requests.erase(avatar_id)
+	if avatar_id != 0 and data is PoolByteArray and int(size) > 0:
+		var image = Image.new()
+		if image.create_from_data(int(size), int(size), false, Image.FORMAT_RGBA8, data) == OK:
+			var texture = ImageTexture.new()
+			texture.create_from_image(image)
+			_cache_avatar_texture(avatar_id, texture)
+	emit_signal("avatar_loaded", avatar_id, size, data)
 
 
 func getLobbyData(lobby_id, key: String):

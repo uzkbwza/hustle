@@ -80,12 +80,10 @@ var pending_lan_room_name = ""
 var experimental_mode = false
 
 var _connect_margin_bottom = 0.0
-var _connect_height = 0.0
 
 func _ready():
 	# Called every time the node is added to the scene.
 	_connect_margin_bottom = $BrowsePanel/ConnectPanel.margin_bottom
-	_connect_height = connect_container.rect_size.y
 	connect_container.connect("resized", self, "_update_panel_heights")
 	Network.connect("connection_failed", self, "_on_connection_failed")
 	Network.connect("connection_succeeded", self, "_on_connection_success")
@@ -151,6 +149,7 @@ func _ready():
 	room_chat_edit.connect("text_entered", self, "_on_room_chat_text_entered")
 	room_chat_send_button.connect("pressed", self, "_on_room_chat_send_pressed")
 	charloader_button.disabled = !ModLoader.active
+	charloader_button.pressed = ModLoader.active
 	$"%RefreshTimer".wait_time = 2.0
 	experimental_mode = "unstable" in Global.VERSION
 	if experimental_mode:
@@ -173,20 +172,23 @@ func _ready():
 	$"%FilterBar".connect("resized", self, "_on_filter_bar_resized")
 	_on_filter_bar_resized()
 	_update_panel_heights()
+	call_deferred("_update_panel_heights")
 
 func _on_filter_bar_resized():
 	var bar = $"%FilterBar"
 	bar.rect_position.y = -bar.rect_size.y
 
 func _update_panel_heights():
-	var connect_growth = max(0, connect_container.rect_size.y - _connect_height)
-	$BrowsePanel/ConnectPanel.margin_bottom = _connect_margin_bottom + connect_growth
+	var bottom = connect_container.rect_position.y + connect_container.rect_size.y + 2.0
+	$BrowsePanel/ConnectPanel.margin_top = min($BrowsePanel/ConnectPanel.margin_top, connect_container.rect_position.y - 6.0)
+	$BrowsePanel/ConnectPanel.margin_bottom = max(_connect_margin_bottom, bottom)
 
 func _on_mobile_ui_changed(mobile):
 	var bar = $"%FilterBar"
 	if !mobile:
 		bar.rect_size.y = 18
 	_on_filter_bar_resized()
+	call_deferred("_update_panel_heights")
 
 func refresh_multiplayer(_index=null):
 	Network.stop_multiplayer()
@@ -262,34 +264,27 @@ func show():
 		$"%RoomNameEdit".show()
 		$"%SpectateButton".show()
 		$"%PublicButton".show()
-		Network.stop_multiplayer()
-		Network.setup_relay_multiplayer(get_server_address())
 		show_match_list = true
-		host_button.disabled = true
-		join_button.disabled = true
-		$"%ConnectingLabel".show()
-		var client = Network.multiplayer_client
-		if not is_instance_valid(client):
-			$"%ConnectingLabel".hide()
-			host_button.disabled = false
-			return
-		yield(client, "connection_succeeded")
-		if !showing:
-			return
-		$"%ConnectingLabel".hide()
-		$"%RefreshTimer".start()
-		host_button.disabled = false
-#		join_button.disabled = false
-		if !experimental_mode:
-			refresh_match_list()
-#		else:
-#			item_list.modulate.a = 0
 		$"%DirectConnectWarning".hide()
-		$"%PublicButton".pressed = true
-		if experimental_mode:
-			$"%PublicButton".pressed = false
-			$"%PublicButton".disabled = true
 		$"%NetworkStartButton".hide()
+		var client = Network.multiplayer_client
+		if client != null and is_instance_valid(client) and client.connected and !Network.direct_connect:
+			_finish_relay_browse()
+		else:
+			Network.stop_multiplayer()
+			Network.setup_relay_multiplayer(get_server_address())
+			host_button.disabled = true
+			join_button.disabled = true
+			$"%ConnectingLabel".show()
+			client = Network.multiplayer_client
+			if not is_instance_valid(client):
+				$"%ConnectingLabel".hide()
+				host_button.disabled = false
+				return
+			yield(client, "connection_succeeded")
+			if !showing:
+				return
+			_finish_relay_browse()
 	else:
 		$"%PlayerList".hide()
 		$"%UserListPanel".hide()
@@ -319,6 +314,20 @@ func show():
 		connect_container.show()
 
 	name_edit.editable = true
+	call_deferred("_update_panel_heights")
+
+func _finish_relay_browse():
+	$"%ConnectingLabel".hide()
+	$"%RefreshTimer".start()
+	host_button.disabled = false
+	_on_room_code_edit_text_changed($"%RoomCodeEdit".text)
+	if !experimental_mode:
+		refresh_match_list()
+	$"%PublicButton".pressed = true
+	if experimental_mode:
+		$"%PublicButton".pressed = false
+		$"%PublicButton".disabled = true
+	call_deferred("_update_panel_heights")
 
 func refresh_match_list():
 	if match_list_request_in_flight:
@@ -499,9 +508,6 @@ func hide():
 	.hide()
 
 func leave_lobby():
-	if !showing:
-		hide()
-		return
 	showing = false
 	$"%RefreshTimer".stop()
 	room_info_timer.stop()
@@ -599,16 +605,14 @@ func _enter_room_view(code, spectating=false):
 	$"%NetworkStartButton".hide()
 	$"%BackButton".hide()
 	if is_instance_valid(room_chat_history):
-		room_chat_history.clear()
-		for entry in Network.relay_room_chat_history:
-			if entry is Dictionary:
-				_render_room_chat(entry.get("name", ""), entry.get("message", ""), entry.get("color", ""))
+		_render_room_chat_history(Network.relay_room_chat_history)
 		if is_instance_valid(room_chat_edit):
 			room_chat_edit.clear()
 	Network.request_room_info(code)
 	room_info_timer.start()
-	Network.set_ready(true)
-	Network.request_ready_state()
+	if !spectating:
+		Network.set_ready(true)
+		Network.request_ready_state()
 
 func _enter_lan_room_view():
 	show_match_list = false
@@ -658,10 +662,7 @@ func _enter_lan_room_view():
 	if is_instance_valid(resume_spectate_button):
 		resume_spectate_button.hide()
 	if is_instance_valid(room_chat_history):
-		room_chat_history.clear()
-		for entry in Network.relay_room_chat_history:
-			if entry is Dictionary:
-				_render_room_chat(entry.get("name", ""), entry.get("message", ""), entry.get("color", ""))
+		_render_room_chat_history(Network.relay_room_chat_history)
 	if is_instance_valid(room_chat_edit):
 		room_chat_edit.clear()
 	_update_lan_room_info()
@@ -779,13 +780,18 @@ func _on_room_chat_received(sender_name, message):
 func _on_room_chat_history_received(history):
 	if !showing or !is_instance_valid(room_chat_history):
 		return
-	room_chat_history.clear()
-	for entry in history:
-		if entry is Array and entry.size() >= 3:
-			_render_room_chat(entry[0], entry[2], entry[1])
-		elif entry is Array and entry.size() >= 2:
-			_render_room_chat(entry[0], entry[1])
+	_render_room_chat_history(history)
 	_scroll_room_chat_to_bottom()
+
+func _render_room_chat_history(history):
+	if !is_instance_valid(room_chat_history):
+		return
+	room_chat_history.clear()
+	if !(history is Array):
+		return
+	for entry in history:
+		if entry is Dictionary:
+			_render_room_chat(entry.get("name", ""), entry.get("message", ""), entry.get("color", ""))
 
 func _render_room_chat(sender_name, message, color=""):
 	if !is_instance_valid(room_chat_history):
@@ -865,40 +871,14 @@ func _relay_is_fighter() -> bool:
 	var info = Network.relay_room_info
 	if !(info is Dictionary):
 		return false
-	return info.get("players", []).has(Network.player_name)
-
-func _room_name_matches(list, name: String) -> bool:
-	var wanted = name.strip_edges().to_lower()
-	if wanted == "":
-		return false
-	for entry in list:
-		if str(entry).strip_edges().to_lower() == wanted:
-			return true
-	return false
-
-func _local_room_names() -> Array:
-	var names = []
-	if Network.player_name != null and str(Network.player_name) != "":
-		names.append(str(Network.player_name))
-	if Network.session_username != null and str(Network.session_username) != "":
-		names.append(str(Network.session_username))
-	return names
+	return bool(info.get("you_are_player", false))
 
 func _update_room_role_ui(info):
 	if direct_connect or !is_instance_valid(ready_button):
 		return
 	var players = info.get("players", [])
-	var spectators = info.get("spectators", [])
-	var is_fighter = false
-	var is_spectator = false
-	for local_name in _local_room_names():
-		if _room_name_matches(players, local_name):
-			is_fighter = true
-			break
-		if _room_name_matches(spectators, local_name):
-			is_spectator = true
-	if !is_fighter and !is_spectator:
-		is_spectator = current_room_code != ""
+	var is_fighter = bool(info.get("you_are_player", false))
+	var is_spectator = bool(info.get("you_are_spectator", false))
 	var both_ready = is_fighter and Network.relay_opponent_id() != 0 and Network.relay_ready and Network.peer_ready
 	var ready_count = (1 if Network.relay_ready else 0) + (1 if Network.peer_ready else 0)
 
@@ -1306,6 +1286,7 @@ func _return_to_lobby_browse():
 		$"%RefreshTimer".start()
 		refresh_match_list()
 	_restore_browse_ui()
+	call_deferred("_update_panel_heights")
 
 func _on_spectator_error(message):
 	if !showing:
@@ -1429,6 +1410,7 @@ func _on_lobby_entry_selected(entry):
 	if full:
 		if !direct_connect:
 			$"%RoomCodeEdit".text = str(entry.lobby_id)
+			_on_room_code_edit_text_changed($"%RoomCodeEdit".text)
 			$"%JoinButton".disabled = true
 		return
 	_on_row_join_pressed(entry.lobby_id)
@@ -1632,6 +1614,7 @@ func _on_row_join_pressed(match_code):
 		_on_join_pressed()
 		return
 	$"%RoomCodeEdit".text = match_code
+	_on_room_code_edit_text_changed($"%RoomCodeEdit".text)
 	_on_join_pressed()
 
 func _on_spectate_pressed(match_code):

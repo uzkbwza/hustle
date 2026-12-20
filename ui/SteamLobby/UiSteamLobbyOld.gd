@@ -344,12 +344,8 @@ func _on_retrieved_lobby_members(members):
 		match_scene.init(match_.p1, match_.p2)
 	
 	for child in $"%UserList".get_children():
-		if not is_instance_valid(child):
-			continue
-		child.update_avatar()
-		if not is_instance_valid(child):
-			continue
-		yield(child, "avatar_loaded")
+		if is_instance_valid(child):
+			child.update_avatar()
 
 	# Delegate to the centralized refresh so the lock + sync gating applies
 	# here too. Was previously a bare panel.enable() for the owner, which

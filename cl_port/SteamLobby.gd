@@ -45,6 +45,12 @@ func _receive_challenge(fromData, match_settings):
 	if is_blocked(steam_id):
 		_send_P2P_Packet(steam_id, {"challenge_declined": SteamHustle.STEAM_ID})
 		return
+	if not _can_accept_challenge():
+		if CHALLENGER_STEAM_ID != 0 or choosing_replay_challenge:
+			_queue_pending_challenge(steam_id, "challenge", {"from_data": fromData, "match_settings": match_settings})
+		else:
+			_send_P2P_Packet(steam_id, {"player_busy": null})
+		return
 	var serverMods = fromData[1]
 	var charMods = fromData[2]
 	Network.steam_oppChars = charMods
@@ -63,14 +69,11 @@ func _receive_challenge(fromData, match_settings):
 		_Global.steam_errorMsg = "You got challenged, but you don't share these server-side mods: " + Network.diff
 #		_Global.steam_errorMsg = "Can't receive challenge, mod mismatch. Try deleting character cache in options."
 		_send_P2P_Packet(steam_id, {"character_difference" : Network.diff})
+		CHALLENGER_STEAM_ID = steam_id
 		decline_challenge()
 		return
 	
 	_send_P2P_Packet(steam_id, {"character_list":Network.char_mods})
-
-	if Steam.getLobbyMemberData(LOBBY_ID, SteamHustle.STEAM_ID, "status") != "idle":
-		_send_P2P_Packet(steam_id, {"player_busy":null})
-		return 
 
 	Network.steam_oppChars = charMods
 	#Network.multiplayer_host = false # will only be useful after challenge gets accepted
@@ -81,6 +84,12 @@ func _receive_challenge(fromData, match_settings):
 	CHALLENGER_STEAM_ID = steam_id
 	CHALLENGER_MATCH_SETTINGS = match_settings
 	emit_signal("received_challenge", CHALLENGER_STEAM_ID)
+
+func _deliver_pending_challenge(pending):
+	if pending.type == "replay":
+		._deliver_pending_challenge(pending)
+		return
+	_receive_challenge(pending.data.from_data, pending.data.match_settings)
 
 func _setup_game_vs(steam_id):
 	_Global.isSteamGame = true

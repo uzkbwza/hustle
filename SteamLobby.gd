@@ -568,13 +568,14 @@ func _remove_pending_challenge(steam_id):
 			pending_challenges.remove(i)
 
 func _promote_pending_challenge():
-	if CHALLENGER_STEAM_ID != 0 or OPPONENT_ID != 0 or choosing_replay_challenge:
-		return
-	if SPECTATING or Global.lobby_busy_mode:
+	if not _can_accept_challenge():
 		return
 	if pending_challenges.empty():
 		return
 	var pending = pending_challenges.pop_front()
+	_deliver_pending_challenge(pending)
+
+func _deliver_pending_challenge(pending):
 	if pending.type == "replay":
 		_receive_replay_challenge(pending.sender, pending.data.replay_data, pending.data.challenger_side)
 	else:
@@ -649,6 +650,9 @@ func _on_challenge_declined(member_id):
 	emit_signal("challenge_declined")
 	SETTINGS_LOCKED = false
 	CHALLENGING_STEAM_ID = 0
+	OPPONENT_ID = 0
+	PLAYER_SIDE = 0
+	_promote_pending_challenge()
 
 func _on_Lobby_Match_List(lobbies: Array) -> void:
 	emit_signal("lobby_match_list_received", lobbies)

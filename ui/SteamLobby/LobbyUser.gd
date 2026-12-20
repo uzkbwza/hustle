@@ -2,7 +2,6 @@ extends Panel
 
 signal challenge_pressed()
 signal replay_challenge_pressed(member)
-signal avatar_loaded()
 
 #const MEMBER_MIN_SIZE = 30
 #const OWNER_MIN_SIZE = 44
@@ -66,7 +65,8 @@ func _ready():
 	SteamLobby.connect("lobby_user_popup_hidden", self, "_on_lobby_user_popup_hidden")
 
 func init(member):
-#	if $"%AvatarIcon".texture == null:
+	self.member = member
+	_apply_cached_avatar()
 	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
 	$"%Username".text = member.steam_name
 	_refresh_block_mute_prefix(member.steam_id)
@@ -77,7 +77,6 @@ func init(member):
 		$"%Username".add_color_override("font_color", custom)
 	else:
 		$"%Username".remove_color_override("font_color")
-	self.member = member
 	$"%OwnerIcon".visible = false
 	$"%ChallengeButton".hide()
 	$"%ReplayChallengeButton".hide()
@@ -263,7 +262,17 @@ func _format_status_label(steam_id, status) -> String:
 #	owner_actions.visible = lobby_owner
 
 func update_avatar():
+	if member == null:
+		return
+	_apply_cached_avatar()
 	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
+
+func _apply_cached_avatar():
+	if member == null:
+		return
+	var cached = Steam.get_cached_player_avatar(member.steam_id)
+	if cached != null:
+		$"%AvatarIcon".set_texture(cached)
 
 func on_challenge_pressed():
 	if member == null:
@@ -284,19 +293,11 @@ func on_replay_challenge_pressed():
 		emit_signal("replay_challenge_pressed", member)
 
 func _loaded_Avatar(id: int, size: int, buffer: PoolByteArray) -> void:
-	if id != member.steam_id:
+	if member == null or id != member.steam_id:
 		return
-	print("Avatar for user: "+str(id))
-	print("Size: "+str(size))
-	# Create the image and texture for loading
-	var AVATAR = Image.new()
-	var AVATAR_TEXTURE: ImageTexture = ImageTexture.new()
-	AVATAR.create_from_data(size, size, false, Image.FORMAT_RGBA8, buffer)
-	# Apply it to the texture
-	AVATAR_TEXTURE.create_from_image(AVATAR)
-	# Set it
-	$"%AvatarIcon".set_texture(AVATAR_TEXTURE)
-	emit_signal("avatar_loaded")
+	var cached = Steam.get_cached_player_avatar(id)
+	if cached != null:
+		$"%AvatarIcon".set_texture(cached)
 
 func _on_avatar_gui_input(event: InputEvent):
 	if not (event is InputEventMouseButton):

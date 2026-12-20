@@ -669,6 +669,13 @@ file_logging/enable_file_logging=true
 
 limits/message_queue/max_size_kb=58324
 
+[network]
+
+limits/websocket_client/max_in_buffer_kb=4096
+limits/websocket_client/max_out_buffer_kb=4096
+limits/websocket_client/max_in_packets=1024
+limits/websocket_client/max_out_packets=1024
+
 [physics]
 
 common/physics_jitter_fix=0.0

@@ -74,10 +74,10 @@ remotesync func register_player(new_player_name, id, mods, isSteam = false):
 		reject_relay_join("Mismatched game versions.\nYou: %s, Opponent: %s." % [Global.VERSION, mods.version])
 		return 
 	
-	if !is_host() and mods.has("charloader_enabled"):
+	if !is_host() and get_self_id() != id and mods.has("charloader_enabled"):
 		charloader_enabled = bool(mods.get("charloader_enabled", true))
 
-	if (get_tree().get_network_unique_id() == id):
+	if (get_self_id() == id):
 		network_id = id
 	
 	_Global.isSteamGame = false
@@ -88,6 +88,9 @@ remotesync func register_player(new_player_name, id, mods, isSteam = false):
 			players.erase(existing_id)
 	players[id] = new_player_name
 	emit_signal("player_list_changed")
+	if !steam and !direct_connect and relay_opponent_id() != 0:
+		_broadcast_relay_ready_state()
+		request_ready_state()
 
 func update_diffList():
 	var diffList = []
@@ -132,7 +135,7 @@ func update_diffList():
 # these 3 function overwrites are for hash_to_folder, normal_mods and char_mods to get sent alongside active_mods
 # hash_to_folder will tell what mod names the other player should display when they differ in server-sided non-character mods (the other player doesn't know the names of the mods they don't have)
 remote func player_connected_relay():
-	rpc_("register_player", [player_name, get_tree().get_network_unique_id(), {"active_mods": ModLoader.active_mods, "normal_mods":normal_mods, "normal_folders":normal_folders, "hash_to_folder":hash_to_folder, "char_mods":char_mods, "char_folders":char_folders, "version":Global.VERSION, "charloader_enabled":charloader_enabled}])
+	rpc_("register_player", [player_name, get_self_id(), {"active_mods": ModLoader.active_mods, "normal_mods":normal_mods, "normal_folders":normal_folders, "hash_to_folder":hash_to_folder, "char_mods":char_mods, "char_folders":char_folders, "version":Global.VERSION, "charloader_enabled":charloader_enabled}])
 
 func _direct_mod_payload():
 	return {"active_mods": ModLoader.active_mods, "normal_mods":normal_mods, "normal_folders":normal_folders, "hash_to_folder":hash_to_folder, "char_mods":char_mods, "char_folders":char_folders, "version":Global.VERSION, "charloader_enabled":charloader_enabled}

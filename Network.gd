@@ -513,7 +513,7 @@ func host_game_relay(new_player_name, public=true, room_name=""):
 	player_name = new_player_name.substr(0, 32)
 	players = {}
 	player_name_colors = {}
-	relay_room_chat_history = []
+	clear_relay_room_chat_history()
 	rpc_id(1, "create_match", player_name, public, room_name, local_name_color(), charloader_enabled)
 	yield(self, "match_code_received")
 	relay_room_code = relay_room_code.to_upper()
@@ -529,7 +529,7 @@ func join_game_relay(new_player_name, room_code):
 	players = {}
 	player_name_colors = {}
 	relay_room_code = room_code.to_upper()
-	relay_room_chat_history = []
+	clear_relay_room_chat_history()
 	rpc_id(1, "player_join_game", player_name, relay_room_code, local_name_color())
 	yield(self, "relay_match_joined")
 #	rpc_("register_player", [new_player_name, get_local_id()])
@@ -564,7 +564,7 @@ func _reset():
 	direct_connect = false
 	stop_lan_hosting()
 	relay_room_code = ""
-	relay_room_chat_history = []
+	clear_relay_room_chat_history()
 	_reset_match_state()
 	get_tree().set_network_peer(null)
 
@@ -1335,6 +1335,7 @@ func request_spectate(code):
 		return
 	relay_spectate_pending = true
 	relay_room_code = str(code).to_upper()
+	clear_relay_room_chat_history()
 	rpc_id(1, "request_spectate", player_name.substr(0, 64), code, local_name_color())
 
 func cancel_spectate_request():
@@ -1414,10 +1415,16 @@ func clear_relay_room_state():
 	peer_ready = false
 	relay_room_code = ""
 	relay_room_info = {}
-	relay_room_chat_history = []
+	clear_relay_room_chat_history()
 	match_live = false
 	relay_host_pending = false
 	relay_join_pending = false
+
+func clear_relay_room_chat_history():
+	if relay_room_chat_history.empty():
+		return
+	relay_room_chat_history = []
+	emit_signal("room_chat_history_received", [])
 
 func reject_relay_join(message):
 	if direct_connect or steam:
@@ -1605,15 +1612,12 @@ remote func spectate_request(spectator_id):
 	if steam:
 		return
 	relay_spectators[spectator_id] = false
-	if multiplayer_client and multiplayer_client.connected:
-		rpc_id(1, "relay_to_spectators", "receive_room_chat_history", [relay_room_chat_history.duplicate(true)])
 	if is_instance_valid(game) and !game.game_finished:
 		relay_spectators[spectator_id] = true
 		rpc_id(1, "spectator_accept", spectator_id, _spectate_accept_data())
 
 func _spectate_accept_data():
 	return {
-		"spectate_accept": get_tree().get_network_unique_id(),
 		"match_data": game.match_data,
 		"replay": ReplayManager.frames,
 	}
@@ -1735,7 +1739,7 @@ remote func send_action_reveal(sender_player_id, nonce, action, data, extra):
 		return
 	if compute_commit_hash(opp_id, nonce, action, data, extra) != commit_hashes[opp_id]:
 		print("Network:" + str(opp_id) + " is lying")
-		emit_signal("game_error", "you're playing casualty bro")
+		emit_signal("game_error", "your opponent may be using cheats")
 		return
 	var obj = player_objects.get(opp_id, null)
 	if obj == null or !is_instance_valid(obj):
@@ -1814,7 +1818,7 @@ remote func receive_room_chat_history(history):
 		for entry in history:
 			if entry is Array and entry.size() >= 3:
 				_record_relay_chat(relay_room_chat_history, entry[0], entry[2], entry[1])
-		emit_signal("room_chat_history_received", history)
+		emit_signal("room_chat_history_received", relay_room_chat_history)
 
 remotesync func end_turn_simulation(tick, player_id):
 #	if get_sender_id() == network_id:
@@ -2075,6 +2079,7 @@ func _last_common_replay_tick():
 
 func undo_finished():
 	undo = false
+	auto = false
 	resim_target_tick = -1
 
 remote func test_relay():

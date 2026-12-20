@@ -1626,6 +1626,7 @@ func _on_quit_program_button_pressed():
 	if ModLoader.active:
 		var ModOptions = get_tree().get_current_scene().get_node("ModOptions")
 		ModOptions.menu._close_clicked() #should ensure settings save
+	SteamLobby.leave_Lobby()
 	get_tree().quit()
 
 
@@ -1724,6 +1725,8 @@ func id_to_action_buttons(player_id):
 
 func init(game):
 	forfeit_pressed = false
+	actionable = false
+	actionable_time = 0
 	if !ReplayManager.playback:
 		$PostGameButtons.hide()
 		$"%RematchButton".disabled = false
@@ -1856,7 +1859,7 @@ func _steam_multiplayer_available() -> bool:
 func open_steam_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%Lobby".leave_lobby()
-	$"%DirectConnectLobby".leave_lobby()
+	$"%DirectConnectLobby".hide()
 	$"%SteamLobby".hide()
 	$"%SteamLobbyList".show()
 	hide_main_menu()
@@ -1864,7 +1867,7 @@ func open_steam_lobbies():
 func open_relay_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
-	$"%DirectConnectLobby".leave_lobby()
+	$"%DirectConnectLobby".hide()
 	$"%SteamLobby".hide()
 	$"%Lobby".show()
 	hide_main_menu()
@@ -1872,7 +1875,7 @@ func open_relay_lobbies():
 func open_direct_lobbies():
 	SteamLobby.leave_Lobby()
 	$"%SteamLobbyList".hide()
-	$"%Lobby".leave_lobby()
+	$"%Lobby".hide()
 	$"%SteamLobby".hide()
 	$"%DirectConnectLobby".show()
 	hide_main_menu()

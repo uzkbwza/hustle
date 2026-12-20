@@ -1449,6 +1449,8 @@ func resimulate():
 		show_state()
 	show_state()
 	if Network.multiplayer_active:
+		ReplayManager.playback = false
+		ReplayManager.replaying_ingame = false
 		Network.undo_finished()
 #		yield(get_tree().create_timer(1.0), "timeout")
 

@@ -23,6 +23,7 @@ func _ready():
 	$"%CreateLobbyButton".connect("pressed", self, "_on_create_lobby_button_pressed")
 #	$"%RefreshTimer".connect("timeout", self, "_on_refresh_timer_timeout")
 	SteamLobby.connect("lobby_match_list_received", self, "_on_lobby_match_list_received", [], CONNECT_DEFERRED)
+	SteamLobby.connect("join_lobby_failed", self, "_on_join_lobby_failed", [], CONNECT_DEFERRED)
 	$"%BackButton".connect("pressed", self, "_on_back_button_pressed")
 	if UIManager.is_connected("swiped_back", self, "_on_back_button_pressed"):
 		UIManager.disconnect("swiped_back", self, "_on_back_button_pressed")
@@ -39,6 +40,7 @@ func _ready():
 	$"%DirectButton".visible = true
 	
 	charloader_button.disabled = !ModLoader.active
+	charloader_button.pressed = ModLoader.active
 #	exclamation_button.visible = ModLoader.active
 
 	if Global.seen_custom_character_nag and !OS.is_debug_build():
@@ -60,8 +62,6 @@ func _ready():
 	])
 	$"%FilterBar".connect("resized", self, "_on_filter_bar_resized")
 	_on_filter_bar_resized()
-
-#	charloader_button.pressed = ModLoader.active
 
 func _on_filter_bar_resized():
 	var bar = $"%FilterBar"
@@ -89,7 +89,7 @@ func _on_create_lobby_button_pressed():
 
 func _on_back_button_pressed():
 	if not visible: return
-	Network.stop_multiplayer()
+	Network.stop_multiplayer(true)
 	Global.reload()
 
 func _on_steam_button_pressed():
@@ -172,6 +172,9 @@ func _on_lobby_match_list_received(lobbies):
 		# Get the current number of members
 		var lobby_num_members: int = Steam.getNumLobbyMembers(lobby)
 
+		if lobby_num_members <= 0 or lobby_name == "" or lobby_version == "":
+			continue
+
 		# "full" toggle: when off, drop lobbies at member cap from the
 		# list. lobby_max_members can come back as 0 from Steam (transient
 		# lookup miss) — treat that as "not full" so the entry doesn't
@@ -237,6 +240,15 @@ func _on_lobby_clicked(entry):
 
 func error(text):
 	$"%ErrorLabel".text = text
+
+func _on_join_lobby_failed(reason):
+	if not visible:
+		return
+	error(reason)
+	$"%LobbyConnectingLabel".hide()
+	$"%LobbyList".show()
+	selected_lobby = null
+	request_lobby_list()
 
 func _on_SteamLobbyList_visibility_changed():
 	if !visible:
