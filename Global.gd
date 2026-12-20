@@ -7,7 +7,7 @@ signal option_changed(option, value)
 
 
 var VERSION = "1.11.4"
-var HOTFIX = " hotfix 2"
+var HOTFIX = " hotfix 3"
 var MINOR_VERSION = VERSION.substr(0, VERSION.find(".", 2)) # should be 1.11
 const RESOLUTION = Vector2(640, 360)
 
@@ -831,6 +831,13 @@ func _restore_character_select_owners(css: Node, scene_root_owner: Node) -> void
 			queue.append(child)
 
 const PLAY_STORE_INSTALLER := "com.android.vending"
+const PLAY_STORE_COMPATIBLE_INSTALLERS := [
+	PLAY_STORE_INSTALLER,
+	"com.google.android.feedback",
+	"com.gbox.android",
+	"com.gspace.android",
+	"com.excean.gspace",
+]
 const INSTALL_SOURCE_FILE := "user://install_source.txt"
 
 func is_suspicious_install() -> bool:
@@ -850,7 +857,9 @@ func is_suspicious_install() -> bool:
 	return _install_source_is_suspicious(source)
 
 func _install_source_is_suspicious(source: String) -> bool:
-	return source != "" and source != PLAY_STORE_INSTALLER
+	if source == "":
+		return false
+	return not (source.to_lower() in PLAY_STORE_COMPATIBLE_INSTALLERS)
 
 # Strip the build-channel suffix off VERSION so "1.10.0-steam-unstable"
 # compares cleanly against MOD_DISABLE_VERSIONS entries like "1.10.0".
