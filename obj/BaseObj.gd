@@ -110,7 +110,6 @@ var fighter_owner
 
 var initialized = false
 var rng = BetterRng.new()
-var rumble_tweens = []
 
 var objs_map = {
 	
@@ -277,14 +276,8 @@ func rumble(amount: float, ticks: int):
 #	tween.set_trans(Tween.TRANS_CIRC)
 	tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	tween.tween_method(self, "set_rumble", amount, 0.0, time)
-	if is_ghost:
-		rumble_tweens.append(tween)
 
 func reset_rumble():
-	for tween in rumble_tweens:
-		if is_instance_valid(tween):
-			tween.kill()
-	rumble_tweens = []
 	var flip_node = flip if is_instance_valid(flip) else get_node_or_null("Flip")
 	if flip_node:
 		flip_node.position = Vector2()
