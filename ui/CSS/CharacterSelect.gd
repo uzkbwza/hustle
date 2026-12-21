@@ -53,6 +53,7 @@ var _mods_finished = false
 var _mod_thread_done = false
 var _mod_signature = ""
 var currentlyLoading = false # remains true while a character is loading, used to prevent weird shit from happening
+var _selection_request = 0
 var _files_to_delete = [] # files to delete on main thread (Directory not thread-safe in Godot 3.x)
 
 
@@ -558,7 +559,10 @@ func display_character(id, data):
 
 
 func _on_button_pressed(button):
-	if btt_disableTimer > 0 or currentlyLoading:
+	if btt_disableTimer > 0:
+		button.set_pressed_no_signal(false)
+		return
+	if currentlyLoading and isCustomChar(button.name):
 		button.set_pressed_no_signal(false)
 		return
 	_select_character(button)
@@ -566,6 +570,11 @@ func _on_button_pressed(button):
 
 
 func _select_character(button):
+	if isCustomChar(button.name) and !net_isCharacterAvailable(button.name):
+		button.set_pressed_no_signal(false)
+		return
+	_selection_request += 1
+	var request = _selection_request
 	#var miss = []
 	$SelectionArt.animate_reveal(current_player)
 	$SelectionArt.animate_load_started(current_player)
@@ -575,7 +584,7 @@ func _select_character(button):
 	if (isCustomChar(button.name)):
 		loadingText = "Loading " + getCharName(button.name) + " scene..."
 		loadingLabel_start()
-		start_char_load(name_to_index[button.name], false, button)
+		start_char_load(name_to_index[button.name], false, button, request)
 	else:
 		buffer_select(button)
 
@@ -756,6 +765,7 @@ func _process(delta):
 		var b = btts[j]
 		if isCustomChar(b.name):
 			b.visible = custom_allowed
+	_clear_unavailable_custom_selection()
 			
 
 	# searchBar.visible = $ScrollContainer.get_v_scrollbar().is_visible_in_tree()
@@ -1021,8 +1031,8 @@ var _load_queue = []
 var _load_worker_done = true
 var _load_finishes_pending = 0
 
-func start_char_load(index, hideName = false, button = null):
-	_load_queue.append([index, hideName, button])
+func start_char_load(index, hideName = false, button = null, request = -1):
+	_load_queue.append([index, hideName, button, request])
 	if loadThread != null and loadThread.is_active():
 		if not _load_worker_done:
 			return
@@ -1053,32 +1063,38 @@ func _load_queue_worker(_unused = null):
 		if miss == []:
 			loaded_scene = _instance_loaded_char(_loaded_char_packed, _loaded_char_path, curFighter)
 		_load_finishes_pending += 1
-		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter, capped)
+		call_deferred("_finish_char_load", job[2], miss, loaded_scene, _loaded_char_path, curFighter, capped, job[3])
 
 
 
-func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = false):
+func _finish_char_load(button, miss, loaded_scene, char_path, fighter, capped = false, request = -1):
+	if button != null and !is_instance_valid(button):
+		button = null
 	if miss == []:
 		var target = button
 		if target == null and bttContainer.has_node(fighter):
 			target = bttContainer.get_node(fighter)
-		if loaded_scene != null and target != null:
+		if loaded_scene != null and target != null and is_instance_valid(target):
 			target.character_scene = loaded_scene
 		if loaded_scene != null and not (fighter in loadedChars):
 			loadedChars.append(fighter)
 			Global.name_paths[fighter] = char_path
 	else:
 		loadingLabel_stop()
-	if button != null:
-		_on_button_mouse_entered(button)
-	_update_import_warning()
-	if miss == []:
+	var stale = request >= 0 and request != _selection_request
+	if !stale and miss == [] and button != null and isCustomChar(button.name) and !net_isCharacterAvailable(button.name):
+		stale = true
+	if !stale:
 		if button != null:
-			if _should_warn_texture_cap(button, capped):
-				_pending_texture_cap_button = button
-				_show_texture_cap_warning()
-			else:
-				_select_loaded_character(button)
+			_on_button_mouse_entered(button)
+		_update_import_warning()
+		if miss == []:
+			if button != null:
+				if _should_warn_texture_cap(button, capped):
+					_pending_texture_cap_button = button
+					_show_texture_cap_warning()
+				else:
+					_select_loaded_character(button)
 	loadingLabel_vanish()
 	currentlyLoading = false
 	_load_finishes_pending -= 1
@@ -1249,6 +1265,9 @@ func _update_import_warning():
 
 # this function encapsulates character selection, to be called either when a character finishes loading or when pressing a base character button
 func buffer_select(button):
+	if isCustomChar(button.name) and !net_isCharacterAvailable(button.name):
+		button.set_pressed_no_signal(false)
+		return
 	var data = get_character_data(button)
 	var portrait_data = get_portrait_data(button)
 	var display_data = get_display_data(button)
@@ -1551,6 +1570,32 @@ func _char_is_available_cached(_charName):
 		if !_avail_p1_folders.has(folder) or !_avail_p2_folders.has(folder):
 			return false
 	return true
+
+func _clear_unavailable_custom_selection():
+	var cleared_local = false
+	for id in [1, 2]:
+		var selection = selected_characters.get(id)
+		if !(selection is Dictionary):
+			continue
+		var char_name = str(selection.get("name", ""))
+		if !isCustomChar(char_name) or _char_is_available_cached(char_name):
+			continue
+		selected_characters[id] = null
+		if id == current_player and !singleplayer:
+			cleared_local = true
+	if !cleared_local:
+		return
+	Network.rpc_("sync_character_selection", [Network.player_id, null, null])
+	$SelectionArt.reset()
+	var fallback = null
+	for button in buttons:
+		if !is_instance_valid(button) or isCustomChar(button.name):
+			continue
+		button.disabled = !_char_is_available_cached(button.name)
+		if !button.disabled and fallback == null:
+			fallback = button
+	if fallback != null:
+		_on_button_mouse_entered(fallback)
 
 func net_isCharacterAvailable(_charName):
 	_refresh_char_availability()
