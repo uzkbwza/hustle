@@ -844,11 +844,9 @@ func _start_ghost():
 	if ghost_wait_timer != null and !ghost_wait_timer.is_stopped():
 		yield(ghost_wait_timer, "timeout")
 		return
-	var can_restart = is_instance_valid(game) and is_instance_valid(ghost_game) and not ReplayManager.playback and $"%GhostButton".pressed and game.prediction_enabled and _ghost_rebuild_sig() == _ghost_built_sig and _ghost_built_tick == game.current_tick
 	stop_ghost()
 	for child in $"%GhostViewport".get_children():
-		if not can_restart:
-			child.queue_free()
+		child.queue_free()
 	afterimages = []
 	$"%AfterImage1".texture = null
 	$"%AfterImage2".texture = null
@@ -860,21 +858,6 @@ func _start_ghost():
 		return
 	if !game.prediction_enabled:
 		return
-	if can_restart:
-		ghost_game.reset_ghost()
-		game.ghost_game = ghost_game
-		ghost_game.get_player(1).queued_action = p1_ghost_action
-		ghost_game.get_player(1).queued_data = p1_ghost_data
-		ghost_game.get_player(1).queued_extra = p1_ghost_extra
-		ghost_game.get_player(2).queued_action = p2_ghost_action
-		ghost_game.get_player(2).queued_data = p2_ghost_data
-		ghost_game.get_player(2).queued_extra = p2_ghost_extra
-		_ghost_built_sig = _ghost_rebuild_sig()
-		_ghost_built_tick = game.current_tick
-		call_deferred("_ghost_copy_in", ghost_game)
-		call_deferred("fix_ghost_objects", ghost_game)
-		return
-#
 	ghost_game = preload("res://Game.tscn").instance()
 	ghost_game.is_ghost = true
 	$"%GhostViewport".add_child(ghost_game)
@@ -898,8 +881,6 @@ func _start_ghost():
 	p2.queued_data = p2_ghost_data
 	p2.queued_extra = p2_ghost_extra
 	p2.is_ghost = true
-	_ghost_built_sig = _ghost_rebuild_sig()
-	_ghost_built_tick = game.current_tick
 	call_deferred("fix_ghost_objects", ghost_game)
 
 
@@ -928,12 +909,6 @@ func ghost_finished():
 #	yield(get_tree(), "idle_frame")
 	start_ghost()
 
-var _ghost_built_sig = null
-var _ghost_built_tick = -1
-
-func _ghost_rebuild_sig():
-	return [p1_ghost_action, str(p1_ghost_data), str(p1_ghost_extra), p2_ghost_action, str(p2_ghost_data), str(p2_ghost_extra), $"%GhostSpeed".get_speed(), $"%FreezeOnMyTurn".pressed]
-
 func fix_ghost_objects(ghost_game_):
 	if !is_instance_valid(ghost_game_):
 		return
@@ -948,8 +923,6 @@ func _ghost_copy_in(ghost_game_):
 	game.copy_to(ghost_game_)
 
 func stop_ghost():
-	_ghost_built_sig = null
-	_ghost_built_tick = -1
 	if is_instance_valid(game):
 		game.ghost_game = null
 	for child in $"%GhostViewport".get_children():

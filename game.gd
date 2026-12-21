@@ -190,35 +190,6 @@ var camera_zoom = 1.0
 func get_ticks_left():
 	return time - Utils.int_min(current_tick, time)
 
-func reset_ghost():
-	ghost_simulated_ticks = 0
-	ghost_tick = 0
-	ghost_actionable_freeze_ticks = 0
-	ghost_p1_actionable = false
-	ghost_p2_actionable = false
-	ghost_accum = 0.0
-	p1_ghost_ready_tick = null
-	p2_ghost_ready_tick = null
-	ghost_hidden = false
-	hide()
-	for player in [p1, p2]:
-		if player == null:
-			continue
-		player.ghost_blocked_melee_attack = -1
-		player.ghost_got_hit = false
-		player.ghost_ready_tick = null
-		player.ghost_ready_set = false
-		player.set_color(Color("aca2ff") if player == p1 else Color("ff7a81"))
-		player.ghost_was_in_air = false
-		player.ghost_wrong_block = ""
-		player.ghost_projectile_parry = false
-		player.ghost_reverse = false
-		player.reset_rumble()
-		player.actionable_label.hide()
-		player.hit_frame_label.hide()
-		player.block_frame_label.hide()
-		player.grounded_indicator.hide()
-
 func _ready():
 	hooks.game = self
 
