@@ -110,6 +110,7 @@ var fighter_owner
 
 var initialized = false
 var rng = BetterRng.new()
+var rumble_tweens = []
 
 var objs_map = {
 	
@@ -276,6 +277,17 @@ func rumble(amount: float, ticks: int):
 #	tween.set_trans(Tween.TRANS_CIRC)
 	tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	tween.tween_method(self, "set_rumble", amount, 0.0, time)
+	if is_ghost:
+		rumble_tweens.append(tween)
+
+func reset_rumble():
+	for tween in rumble_tweens:
+		if is_instance_valid(tween):
+			tween.kill()
+	rumble_tweens = []
+	var flip_node = flip if is_instance_valid(flip) else get_node_or_null("Flip")
+	if flip_node:
+		flip_node.position = Vector2()
 
 func set_rumble(amount):
 	flip.position = rng.random_vec() * min((amount * RUMBLE_MODIFIER), MAX_RUMBLE)
@@ -407,6 +419,7 @@ func copy_to(o: BaseObj):
 		chara.copy_to(o.chara)
 	o.set_facing(get_facing_int())
 	_copy_visual_state_to(o)
+	o.reset_rumble()
 	# Explicit vel re-sync. Some states' _enter mutate cross-character chara
 	# state — e.g. StickyBombThrow._enter calls host.opponent.reset_momentum(),
 	# which clobbers the opponent's chara vel during the ghost change_state

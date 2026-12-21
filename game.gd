@@ -213,6 +213,7 @@ func reset_ghost():
 		player.ghost_wrong_block = ""
 		player.ghost_projectile_parry = false
 		player.ghost_reverse = false
+		player.reset_rumble()
 		player.actionable_label.hide()
 		player.hit_frame_label.hide()
 		player.block_frame_label.hide()
