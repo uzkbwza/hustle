@@ -290,6 +290,11 @@ func _on_challenger_cancelled():
 	if !SteamLobby.is_fighting():
 		SteamLobby.set_status("idle")
 
+func _match_row_key(a, b):
+	if a > b:
+		return "%d_%d" % [b, a]
+	return "%d_%d" % [a, b]
+
 func _on_retrieved_lobby_members(members):
 	# Skip the full UserList/MatchList rebuild when the lobby UI isn't
 	# visible (i.e. we're in a match). lobby_data_update fires constantly
@@ -301,22 +306,34 @@ func _on_retrieved_lobby_members(members):
 		return
 	$"%LobbyLabel".text = Steam.getLobbyData(SteamLobby.LOBBY_ID, "name")
 	users.clear()
+	var existing_users = {}
 	for child in $"%UserList".get_children():
-		child.free()
-	
-	matches.clear()
-	for child in $"%MatchList".get_children():
-		child.free()
-
+		if is_instance_valid(child) and child.member != null:
+			existing_users[child.member.steam_id] = child
+	var user_rows = {}
 	for member in members:
-		var user_scene = preload("res://ui/SteamLobby/LobbyUser.tscn").instance()
-		$"%UserList".add_child(user_scene)
-		user_scene.init(member)
-		user_scene.connect("challenge_pressed", self, "_on_user_challenge_pressed")
-		user_scene.connect("replay_challenge_pressed", self, "_on_user_replay_challenge_pressed")
-#		user_list.add_item(member.steam_name, null)
-		print("updating members")
 		users.append(member)
+		var user_scene = existing_users.get(member.steam_id)
+		if user_scene == null:
+			user_scene = preload("res://ui/SteamLobby/LobbyUser.tscn").instance()
+			$"%UserList".add_child(user_scene)
+			user_scene.connect("challenge_pressed", self, "_on_user_challenge_pressed")
+			user_scene.connect("replay_challenge_pressed", self, "_on_user_replay_challenge_pressed")
+			user_scene.init(member)
+		else:
+			existing_users.erase(member.steam_id)
+			user_scene.update_member(member)
+		print("updating members")
+		user_rows[member.steam_id] = user_scene
+	for child in existing_users.values():
+		child.free()
+	for i in range(members.size()):
+		var row = user_rows[members[i].steam_id]
+		if row.get_index() != i:
+			$"%UserList".move_child(row, i)
+
+	matches.clear()
+	for member in members:
 		# setup match
 		if member.status == "fighting" and member.opponent_id != 0 and member.player_id != 0 and member.game_started:
 			if not (member.opponent_id in matches):
@@ -336,16 +353,32 @@ func _on_retrieved_lobby_members(members):
 						"p2": p2,
 					}
 
+	var existing_matches = {}
+	for child in $"%MatchList".get_children():
+		if is_instance_valid(child) and child.p1 != null and child.p2 != null:
+			existing_matches[_match_row_key(child.p1.steam_id, child.p2.steam_id)] = child
+	var match_rows = {}
 	for match_ in matches.values():
+		var key = _match_row_key(match_.p1.steam_id, match_.p2.steam_id)
+		if match_rows.has(key):
+			continue
 		print("updating matches")
-		var match_scene = preload("res://ui/SteamLobby/LobbyMatch.tscn").instance()
-		match_scene.connect("spectate_requested", self, "_on_spectate_requested")
-		$"%MatchList".add_child(match_scene)
+		var match_scene = existing_matches.get(key)
+		if match_scene == null:
+			match_scene = preload("res://ui/SteamLobby/LobbyMatch.tscn").instance()
+			$"%MatchList".add_child(match_scene)
+			match_scene.connect("spectate_requested", self, "_on_spectate_requested")
+		else:
+			existing_matches.erase(key)
 		match_scene.init(match_.p1, match_.p2)
-	
-	for child in $"%UserList".get_children():
-		if is_instance_valid(child):
-			child.update_avatar()
+		match_rows[key] = match_scene
+	for child in existing_matches.values():
+		child.free()
+	var match_index = 0
+	for match_scene in match_rows.values():
+		if match_scene.get_index() != match_index:
+			$"%MatchList".move_child(match_scene, match_index)
+		match_index += 1
 
 	# Delegate to the centralized refresh so the lock + sync gating applies
 	# here too. Was previously a bare panel.enable() for the owner, which
