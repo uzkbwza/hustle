@@ -2303,6 +2303,7 @@ const RELAY_SIGNALS := {
 var _native = null
 var _native_methods = {}
 var _init_result = null
+var _pending_avatar_sizes = {}
 
 
 func _init() -> void:
@@ -2386,10 +2387,14 @@ func _relay1(a, signal_name) -> void:
 
 
 func _relay2(a, b, signal_name) -> void:
+	if signal_name == "persona_state_change" and _pending_avatar_sizes.has(a):
+		_forward("getPlayerAvatar", [_pending_avatar_sizes[a], a])
 	emit_signal(signal_name, a, b)
 
 
 func _relay3(a, b, c, signal_name) -> void:
+	if signal_name == "avatar_loaded":
+		_pending_avatar_sizes.erase(a)
 	emit_signal(signal_name, a, b, c)
 
 
@@ -2440,6 +2445,10 @@ func getFriendPersonaName(steam_id: int):
 
 
 func getPlayerAvatar(size: int = 2, steam_id: int = 0):
+	if steam_id != 0:
+		var info_ready = _forward("requestUserInformation", [steam_id, false], true)
+		if info_ready == false:
+			_pending_avatar_sizes[steam_id] = size
 	_forward("getPlayerAvatar", [size, steam_id])
 
 
