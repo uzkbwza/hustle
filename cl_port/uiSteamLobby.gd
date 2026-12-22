@@ -19,9 +19,4 @@ func _process(delta):
 			#print("jesus")
 			game.get_node("%P1Character").text = css.getCharName(game.p1.character)
 			game.get_node("%P2Character").text = css.getCharName(game.p2.character)
-			var cNames = css.name_to_index.keys()
-
-			game.get_node("%SpectateButton").disabled = false
-			
-			if (!(game.p1.character in cNames) and css.isCustomChar(game.p1.character)) or (!(game.p2.character in cNames) and css.isCustomChar(game.p2.character)):
-				game.get_node("%SpectateButton").disabled = true
+			game.refresh_spectate_availability()

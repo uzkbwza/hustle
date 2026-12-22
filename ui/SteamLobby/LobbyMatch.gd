@@ -20,6 +20,7 @@ func init(member1, member2):
 	$"%P2Character".text = member2.character
 	p1 = member1
 	p2 = member2
+	refresh_spectate_availability()
 	
 #	var rng = BetterRng.new()
 #	rng.randomize()
@@ -60,6 +61,16 @@ func _apply_name_color(label, steam_id):
 func _ready():
 	$"%SpectateButton".connect("pressed", self, "_on_spectate_button_pressed")
 	SteamLobby.connect("lobby_data_update", self, "_on_lobby_data_update")
+
+func refresh_spectate_availability():
+	if p1 == null or p2 == null:
+		return
+	var css = Network.css_instance
+	if css == null:
+		return
+	var cNames = css.name_to_index.keys()
+	var unavailable = (!(p1.character in cNames) and css.isCustomChar(p1.character)) or (!(p2.character in cNames) and css.isCustomChar(p2.character))
+	$"%SpectateButton".disabled = unavailable
 
 func _on_lobby_data_update(_a=null, _b=null, _c=null):
 	# Skip refreshes when offscreen (player is in a match) — hp_pct

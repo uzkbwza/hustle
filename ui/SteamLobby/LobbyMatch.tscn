@@ -162,6 +162,7 @@ size_flags_horizontal = 0
 theme = ExtResource( 1 )
 theme_type_variation = "ChallengeButton"
 custom_constants/hseparation = 0
+disabled = true
 text = "spectate"
 
 [node name="SpectatorCount" type="Label" parent="Control/HBoxContainer/Control/SpectateButton"]
