@@ -2303,11 +2303,6 @@ const RELAY_SIGNALS := {
 var _native = null
 var _native_methods = {}
 var _init_result = null
-const AVATAR_CACHE_LIMIT := 256
-const AVATAR_INFO_REQUEST_INTERVAL_MS := 10000
-var _avatar_textures = {}
-var _avatar_cache_order = []
-var _avatar_info_requests = {}
 
 
 func _init() -> void:
@@ -2395,15 +2390,10 @@ func _relay2(a, b, signal_name) -> void:
 
 
 func _relay3(a, b, c, signal_name) -> void:
-	if signal_name == "avatar_loaded":
-		_on_native_avatar_loaded(a, b, c)
-		return
 	emit_signal(signal_name, a, b, c)
 
 
 func _relay4(a, b, c, d, signal_name) -> void:
-	if signal_name == "avatar_image_loaded" and a != 0:
-		_forward("getPlayerAvatar", [AVATAR_MEDIUM, a])
 	emit_signal(signal_name, a, b, c, d)
 
 
@@ -2450,59 +2440,7 @@ func getFriendPersonaName(steam_id: int):
 
 
 func getPlayerAvatar(size: int = 2, steam_id: int = 0):
-	if steam_id != 0:
-		if _avatar_textures.has(steam_id):
-			return
-		_request_avatar_user_info(steam_id)
 	_forward("getPlayerAvatar", [size, steam_id])
-
-
-func _request_avatar_user_info(steam_id: int) -> void:
-	if _native == null or not _native.has_method("requestUserInformation"):
-		return
-	var now = OS.get_ticks_msec()
-	var requested_at = int(_avatar_info_requests.get(steam_id, 0))
-	if requested_at != 0 and now - requested_at < AVATAR_INFO_REQUEST_INTERVAL_MS:
-		return
-	if _avatar_info_requests.size() >= AVATAR_CACHE_LIMIT:
-		for id in _avatar_info_requests.keys():
-			if now - int(_avatar_info_requests[id]) >= AVATAR_INFO_REQUEST_INTERVAL_MS:
-				_avatar_info_requests.erase(id)
-	if _avatar_info_requests.size() >= AVATAR_CACHE_LIMIT:
-		_avatar_info_requests.erase(_avatar_info_requests.keys()[0])
-	_avatar_info_requests[steam_id] = now
-	_forward("requestUserInformation", [steam_id, false])
-
-
-func get_cached_player_avatar(steam_id: int):
-	if !_avatar_textures.has(steam_id):
-		return null
-	_avatar_cache_order.erase(steam_id)
-	_avatar_cache_order.append(steam_id)
-	return _avatar_textures[steam_id]
-
-
-func _cache_avatar_texture(steam_id: int, texture: ImageTexture) -> void:
-	if _avatar_textures.has(steam_id):
-		_avatar_cache_order.erase(steam_id)
-	_avatar_textures[steam_id] = texture
-	_avatar_cache_order.append(steam_id)
-	while _avatar_cache_order.size() > AVATAR_CACHE_LIMIT:
-		var old_id = _avatar_cache_order.pop_front()
-		_avatar_textures.erase(old_id)
-
-
-func _on_native_avatar_loaded(avatar_id, size, data) -> void:
-	if avatar_id != 0:
-		_avatar_info_requests.erase(avatar_id)
-	if avatar_id != 0 and data is PoolByteArray and int(size) > 0:
-		var image = Image.new()
-		image.create_from_data(int(size), int(size), false, Image.FORMAT_RGBA8, data)
-		if image.get_width() > 0 and image.get_height() > 0:
-			var texture = ImageTexture.new()
-			texture.create_from_image(image)
-			_cache_avatar_texture(avatar_id, texture)
-	emit_signal("avatar_loaded", avatar_id, size, data)
 
 
 func getLobbyData(lobby_id, key: String):

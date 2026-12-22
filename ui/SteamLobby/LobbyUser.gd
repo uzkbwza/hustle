@@ -2,6 +2,7 @@ extends Panel
 
 signal challenge_pressed()
 signal replay_challenge_pressed(member)
+signal avatar_loaded()
 
 #const MEMBER_MIN_SIZE = 30
 #const OWNER_MIN_SIZE = 44
@@ -64,10 +65,17 @@ func _ready():
 	# border until the next mouse_entered/exited.
 	SteamLobby.connect("lobby_user_popup_hidden", self, "_on_lobby_user_popup_hidden")
 
+var _avatar_steam_id = 0
+
 func init(member):
 	self.member = member
-	_apply_cached_avatar()
-	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
+	_request_avatar(member.steam_id)
+	update_member(member)
+
+func update_member(member):
+	self.member = member
+	if _avatar_steam_id != member.steam_id:
+		_request_avatar(member.steam_id)
 	$"%Username".text = member.steam_name
 	$"%Username".hint_tooltip = str(member.steam_name)
 	_refresh_block_mute_prefix(member.steam_id)
@@ -83,6 +91,7 @@ func init(member):
 	$"%ReplayChallengeButton".hide()
 	$"%ChallengeButton".disabled = false
 	$"%ChallengeButton".text = "challenge"
+	$"%ChallengeButton".margin_right = 76
 	if Steam.getLobbyOwner(SteamLobby.LOBBY_ID) == member.steam_id:
 		$"%OwnerIcon".visible = true
 	var status = Steam.getLobbyMemberData(SteamLobby.LOBBY_ID, member.steam_id, "status")
@@ -122,6 +131,10 @@ func init(member):
 		# repaint instead of letting the idempotence check keep a stale label.
 		_last_self_button_status = ""
 		_refresh_self_button()
+
+func _request_avatar(steam_id):
+	_avatar_steam_id = steam_id
+	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, steam_id)
 
 # Re-render the self row's status button from the current Steam member data.
 # Called from init() and from lobby_data_update (e.g. after returning from
@@ -243,7 +256,7 @@ func _on_user_block_state_changed(_steam_id=null):
 	# scratch, including the blocked override. Per-row signal so this fires
 	# even when nothing else in the lobby changed.
 	if member != null:
-		init(member)
+		update_member(member)
 
 func _format_status_label(steam_id, status) -> String:
 	if status == "fighting":
@@ -263,17 +276,7 @@ func _format_status_label(steam_id, status) -> String:
 #	owner_actions.visible = lobby_owner
 
 func update_avatar():
-	if member == null:
-		return
-	_apply_cached_avatar()
 	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
-
-func _apply_cached_avatar():
-	if member == null:
-		return
-	var cached = Steam.get_cached_player_avatar(member.steam_id)
-	if cached != null:
-		$"%AvatarIcon".set_texture(cached)
 
 func on_challenge_pressed():
 	if member == null:
@@ -294,11 +297,19 @@ func on_replay_challenge_pressed():
 		emit_signal("replay_challenge_pressed", member)
 
 func _loaded_Avatar(id: int, size: int, buffer: PoolByteArray) -> void:
-	if member == null or id != member.steam_id:
+	if id != member.steam_id:
 		return
-	var cached = Steam.get_cached_player_avatar(id)
-	if cached != null:
-		$"%AvatarIcon".set_texture(cached)
+	print("Avatar for user: "+str(id))
+	print("Size: "+str(size))
+	# Create the image and texture for loading
+	var AVATAR = Image.new()
+	var AVATAR_TEXTURE: ImageTexture = ImageTexture.new()
+	AVATAR.create_from_data(size, size, false, Image.FORMAT_RGBA8, buffer)
+	# Apply it to the texture
+	AVATAR_TEXTURE.create_from_image(AVATAR)
+	# Set it
+	$"%AvatarIcon".set_texture(AVATAR_TEXTURE)
+	emit_signal("avatar_loaded")
 
 func _on_avatar_gui_input(event: InputEvent):
 	if not (event is InputEventMouseButton):
