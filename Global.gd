@@ -7,7 +7,7 @@ signal option_changed(option, value)
 
 
 var VERSION = "1.11.5"
-var HOTFIX = ""
+var HOTFIX = " hotfix 1"
 var MINOR_VERSION = VERSION.substr(0, VERSION.find(".", 2)) # should be 1.11
 const RESOLUTION = Vector2(640, 360)
 
