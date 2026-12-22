@@ -989,8 +989,11 @@ func get_player_name():
 	return player_name
 
 func request_rematch():
+	if direct_connect:
+		rpc_("send_rematch_request", player_id)
+		return
+	rpc_("send_rematch_request", player_id, "remote")
 	send_rematch_request(player_id)
-	rpc_("send_rematch_request", player_id)
 
 remote func receive_match_list(list):
 	emit_signal("match_list_received", list)
@@ -1983,10 +1986,8 @@ remotesync func send_rematch_request(player_id):
 		if is_host() or steam:
 			ReplayManager.init()
 			if steam:
-				SteamLobby.REMATCHING_ID = SteamLobby.OPPONENT_ID
-#				Global.reload()
-#				begin_game()
-				SteamLobby.exit_match_from_button()
+				if SteamLobby.OPPONENT_ID != 0:
+					SteamLobby._setup_game_vs(SteamLobby.OPPONENT_ID)
 			else:
 				begin_game()
 
@@ -2003,6 +2004,7 @@ remotesync func sync_character_selection(player_id, character, style=null):
 remotesync func open_chara_select():
 	if !steam and !direct_connect and players.size() < 2:
 		return
+	rematch_menu = false
 	print("opening character select")
 	ReplayManager.playback = false
 	ReplayManager.replaying_ingame = false
