@@ -683,14 +683,15 @@ func _reset_match_state():
 func leave_match_keep_room() -> bool:
 	if steam:
 		return false
+	if relay_spectating or relay_spectate_pending:
+		end_spectate()
+		return false
 	var keep_relay = !direct_connect and multiplayer_client != null and multiplayer_client.connected and relay_room_code != ""
 	var keep_lan = direct_connect and peer != null
 	if !keep_relay and !keep_lan:
 		return false
 	if match_live and keep_relay and !relay_spectating and multiplayer_client and multiplayer_client.connected:
 		rpc_id(1, "relay_to_spectators", "match_ended_for_spectators", [])
-	if relay_spectating:
-		end_spectate()
 	var was_host = is_host()
 	var room_players = players.duplicate()
 	var room_network_ids = network_ids.duplicate()
@@ -1344,7 +1345,11 @@ func request_spectate(code):
 func cancel_spectate_request():
 	if steam:
 		return
+	if !relay_spectate_pending:
+		return
 	relay_spectate_pending = false
+	relay_room_code = ""
+	relay_room_info = {}
 	if multiplayer_client and multiplayer_client.connected:
 		rpc_id(1, "end_spectate")
 
@@ -1419,6 +1424,10 @@ func clear_relay_room_state():
 	relay_room_code = ""
 	relay_room_info = {}
 	clear_relay_room_chat_history()
+	if relay_spectating:
+		_stop_relay_spectating()
+	else:
+		relay_spectate_pending = false
 	match_live = false
 	relay_host_pending = false
 	relay_join_pending = false
@@ -1442,7 +1451,7 @@ func end_spectate():
 	if steam:
 		SteamLobby.leave_spectate()
 		return
-	if relay_spectating:
+	if relay_spectating or relay_spectate_pending:
 		_stop_relay_spectating()
 		if multiplayer_client and multiplayer_client.connected:
 			rpc_id(1, "end_spectate")
@@ -1452,6 +1461,11 @@ func _stop_relay_spectating():
 	relay_spectate_pending = false
 	relay_spectators.clear()
 	relay_replay_marks = null
+	relay_room_code = ""
+	relay_room_info = {}
+	if match_live:
+		match_live = false
+		emit_signal("match_live_changed", false)
 
 func _broadcast_relay_ready_state():
 	if multiplayer_client and multiplayer_client.connected:
@@ -1533,6 +1547,8 @@ remote func spectate_accept(data):
 	if missing.size() > 0:
 		relay_spectate_pending = false
 		relay_spectating = false
+		relay_room_code = ""
+		relay_room_info = {}
 		if multiplayer_client and multiplayer_client.connected:
 			rpc_id(1, "end_spectate")
 		emit_signal("spectator_error", "You're missing the mods for this match: " + ", ".join(missing))
@@ -1587,6 +1603,8 @@ remote func receive_spectate_declined(reason=""):
 	if !relay_spectate_pending:
 		return
 	relay_spectate_pending = false
+	relay_room_code = ""
+	relay_room_info = {}
 	emit_signal("spectate_declined", reason)
 
 remote func spectate_ended(disconnected_id, reason="", player_name=""):
@@ -1595,8 +1613,6 @@ remote func spectate_ended(disconnected_id, reason="", player_name=""):
 	if int(disconnected_id) == 0:
 		if relay_spectating:
 			_stop_relay_spectating()
-			relay_room_code = ""
-			relay_room_info = {}
 			Global.return_to_multiplayer = true
 			Global.return_to_multiplayer_direct = false
 			if is_instance_valid(game):
@@ -1605,6 +1621,7 @@ remote func spectate_ended(disconnected_id, reason="", player_name=""):
 		elif relay_spectate_pending:
 			relay_spectate_pending = false
 			relay_room_code = ""
+			relay_room_info = {}
 			emit_signal("spectate_declined", "")
 		elif relay_room_code != "":
 			relay_room_code = ""
