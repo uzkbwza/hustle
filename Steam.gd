@@ -2472,7 +2472,8 @@ func _cache_avatar_texture(steam_id: int, texture: ImageTexture) -> void:
 func _on_native_avatar_loaded(avatar_id, size, data) -> void:
 	if avatar_id != 0 and data is PoolByteArray and int(size) > 0:
 		var image = Image.new()
-		if image.create_from_data(int(size), int(size), false, Image.FORMAT_RGBA8, data) == OK:
+		image.create_from_data(int(size), int(size), false, Image.FORMAT_RGBA8, data)
+		if image.get_width() > 0 and image.get_height() > 0:
 			var texture = ImageTexture.new()
 			texture.create_from_image(image)
 			_cache_avatar_texture(avatar_id, texture)
