@@ -11,6 +11,8 @@ var p2
 func init(member1, member2):
 	$"%P1Username".text = member1.steam_name
 	$"%P2Username".text = member2.steam_name
+	$"%P1Username".hint_tooltip = str(member1.steam_name)
+	$"%P2Username".hint_tooltip = str(member2.steam_name)
 	_apply_name_color($"%P1Username", member1.steam_id)
 	_apply_name_color($"%P2Username", member2.steam_id)
 

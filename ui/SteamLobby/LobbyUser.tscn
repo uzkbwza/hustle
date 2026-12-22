@@ -57,15 +57,19 @@ stretch_mode = 4
 margin_left = 16.0
 margin_right = 16.0
 margin_bottom = 15.0
+size_flags_horizontal = 3
 
 [node name="Username" type="Label" parent="HBoxContainer/VBoxContainer/HBoxContainer/UsernameHolder"]
 unique_name_in_owner = true
+anchor_right = 1.0
+anchor_bottom = 1.0
 margin_left = 1.0
 margin_top = 2.0
-margin_right = 73.0
-margin_bottom = 13.0
+margin_right = -2.0
+margin_bottom = -2.0
 size_flags_horizontal = 3
 text = "Username"
+clip_text = true
 
 [node name="MarginContainer" type="MarginContainer" parent="HBoxContainer"]
 margin_left = 86.0

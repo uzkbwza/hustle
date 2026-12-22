@@ -98,11 +98,12 @@ size_flags_horizontal = 3
 unique_name_in_owner = true
 anchor_right = 1.0
 anchor_bottom = 1.0
-margin_right = 28.0
+margin_right = -6.0
 margin_bottom = -3.0
 size_flags_horizontal = 3
 size_flags_vertical = 6
 text = "USER1"
+clip_text = true
 
 [node name="Control" type="Control" parent="Control/HBoxContainer3"]
 margin_left = 105.0
@@ -114,13 +115,14 @@ size_flags_horizontal = 3
 unique_name_in_owner = true
 anchor_right = 1.0
 anchor_bottom = 1.0
-margin_left = -30.0
+margin_left = 7.0
 margin_bottom = -3.0
 grow_horizontal = 0
 size_flags_horizontal = 3
 size_flags_vertical = 6
 text = "USER2"
 align = 2
+clip_text = true
 
 [node name="HBoxContainer" type="HBoxContainer" parent="Control"]
 margin_right = 209.0

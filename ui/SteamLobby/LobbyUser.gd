@@ -69,6 +69,7 @@ func init(member):
 	_apply_cached_avatar()
 	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
 	$"%Username".text = member.steam_name
+	$"%Username".hint_tooltip = str(member.steam_name)
 	_refresh_block_mute_prefix(member.steam_id)
 	# Apply any user's published Personalization name color (broadcast via
 	# Steam lobby member data) so every row tints with its owner's color.
