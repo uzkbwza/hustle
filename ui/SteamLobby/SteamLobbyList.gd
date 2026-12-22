@@ -111,6 +111,8 @@ func show():
 	.show()
 
 	_on_LobbySize_value_changed($"%LobbySize".value)
+	$"%LobbyConnectingLabel".hide()
+	$"%LobbyList".show()
 	$"%ConnectingLabel".show()
 	clear_lobby_list()
 	request_lobby_list()
