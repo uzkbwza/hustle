@@ -43,7 +43,7 @@ var REPLAY_FULL_DATA = null
 var REPLAY_CHALLENGER_SIDE = 0
 var remote_replay_mods_loaded = false
 var REQUESTING_TO_SPECTATE = 0
-var LOBBY_CHARLOADER_ENABLED = true
+var LOBBY_CHARLOADER_ENABLED = false
 var LOBBY_REPLAY_CHALLENGE_ENABLED = true
 
 var LOBBY_ID: int = 0

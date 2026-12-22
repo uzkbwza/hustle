@@ -54,7 +54,7 @@ var lan_room_port = 0
 var _last_lan_room_name = ""
 var _last_lan_room_address = ""
 var _last_lan_room_port = 0
-var charloader_enabled = true
+var charloader_enabled = false
 var pending_start = false
 var ids_synced = false
 var turn_synced = false
@@ -581,7 +581,7 @@ func _reset_match_state():
 
 	replay_saved = false
 	rematch_menu = false
-	charloader_enabled = true
+	charloader_enabled = false
 
 	last_action = null
 	

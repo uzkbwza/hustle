@@ -40,7 +40,7 @@ func _ready():
 	$"%DirectButton".visible = true
 	
 	charloader_button.disabled = !ModLoader.active
-	charloader_button.pressed = ModLoader.active
+	charloader_button.pressed = false
 #	exclamation_button.visible = ModLoader.active
 
 	if Global.seen_custom_character_nag and !OS.is_debug_build():

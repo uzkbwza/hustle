@@ -20,7 +20,7 @@ var room_host = ""
 var room_port = 0
 var room_players = 1
 var room_version = ""
-var room_charloader = true
+var room_charloader = false
 var room_id = ""
 
 var _advertise_socket = null
@@ -31,7 +31,7 @@ var _last_unicast_scan_ms = 0
 var _last_announce_ms = 0
 var _last_signature = ""
 
-func start_advertising(p_room_name, p_host_name, p_port, p_players=1, p_charloader=true):
+func start_advertising(p_room_name, p_host_name, p_port, p_players=1, p_charloader=false):
 	stop_advertising()
 	stop_browsing()
 	room_name = str(p_room_name)
@@ -64,7 +64,7 @@ func stop_advertising():
 	room_port = 0
 	room_players = 1
 	room_version = ""
-	room_charloader = true
+	room_charloader = false
 	room_id = ""
 
 func update_players(count):
@@ -248,7 +248,7 @@ func _handle_room_packet(packet, ip):
 		"host": str(data.get("host", "")),
 		"players": int(data.get("players", 1)),
 		"version": str(data.get("version", "")),
-		"charloader_enabled": bool(data.get("charloader_enabled", true)),
+		"charloader_enabled": bool(data.get("charloader_enabled", false)),
 		"seen": OS.get_ticks_msec(),
 	}
 

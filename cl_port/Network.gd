@@ -75,7 +75,7 @@ remotesync func register_player(new_player_name, id, mods, isSteam = false):
 		return 
 	
 	if !is_host() and get_self_id() != id and mods.has("charloader_enabled"):
-		charloader_enabled = bool(mods.get("charloader_enabled", true))
+		charloader_enabled = bool(mods.get("charloader_enabled", false))
 
 	if (get_self_id() == id):
 		network_id = id

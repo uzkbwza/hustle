@@ -149,7 +149,7 @@ func _ready():
 	room_chat_edit.connect("text_entered", self, "_on_room_chat_text_entered")
 	room_chat_send_button.connect("pressed", self, "_on_room_chat_send_pressed")
 	charloader_button.disabled = !ModLoader.active
-	charloader_button.pressed = ModLoader.active
+	charloader_button.pressed = false
 	$"%RefreshTimer".wait_time = 2.0
 	experimental_mode = "unstable" in Global.VERSION
 	if experimental_mode:
@@ -740,7 +740,7 @@ func _refresh_lan_rows(rooms):
 			"players": int(room.get("players", 1)),
 			"max_players": 2,
 			"version": str(room.get("version", "")),
-			"charloader_enabled": bool(room.get("charloader_enabled", true)),
+			"charloader_enabled": bool(room.get("charloader_enabled", false)),
 			"spectators": 0,
 		})
 	match_list = []
@@ -1480,7 +1480,7 @@ func _filtered_match_list(list):
 			var version = str(entry.get("version", ""))
 			if !_versions_match(version):
 				continue
-		var custom_characters = bool(entry.get("charloader_enabled", true))
+		var custom_characters = bool(entry.get("charloader_enabled", false))
 		if custom_characters and !show_custom_character_lobbies:
 			continue
 		if !custom_characters and !show_vanilla_lobbies:
@@ -1569,7 +1569,7 @@ func create_match_row(match_, container=null):
 	var started = bool(match_.get("started", false))
 	var player_count = int(match_.get("players", 2 if started else 1))
 	var max_players = int(match_.get("max_players", 2))
-	var charloader = bool(match_.get("charloader_enabled", true))
+	var charloader = bool(match_.get("charloader_enabled", false))
 	var data = {
 		"name": room_name,
 		"version": version,
