@@ -80,6 +80,7 @@ var pending_lan_room_name = ""
 var experimental_mode = false
 
 var _connect_margin_bottom = 0.0
+var relay_connect_timeout = 8.0
 
 func _ready():
 	# Called every time the node is added to the scene.
@@ -191,16 +192,22 @@ func _on_mobile_ui_changed(mobile):
 	call_deferred("_update_panel_heights")
 
 func refresh_multiplayer(_index=null):
-	Network.stop_multiplayer()
 	item_list.clear()
 	$"%ActivePlayers".clear()
-	$"%ConnectingLabel".show()
-	Network.setup_relay_multiplayer(get_server_address())
-	var client = Network.multiplayer_client
+	var client = _begin_relay_connect()
 	if not is_instance_valid(client):
+		_on_relay_connect_failed()
+		return
+	var deadline = OS.get_ticks_msec() + int(relay_connect_timeout * 1000.0)
+	while is_instance_valid(client) and !client.connected and !client._ended and Network.multiplayer_client == client and OS.get_ticks_msec() < deadline:
+		yield(get_tree().create_timer(0.1), "timeout")
+	if !showing:
 		$"%ConnectingLabel".hide()
 		return
-	yield(client, "connection_succeeded")
+	if not is_instance_valid(client) or Network.multiplayer_client != client or !client.connected:
+		if Network.multiplayer_client == client:
+			_on_relay_connect_failed()
+		return
 	$"%ConnectingLabel".hide()
 	show()
 
@@ -232,6 +239,7 @@ func _on_ip_edit_text_changed(text):
 func show():
 	.show()
 	showing = true
+	$"%ConnectingLabel".hide()
 	$"%RefreshTimer".stop()
 	match_list_request_in_flight = false
 	_last_match_list_signature = ""
@@ -271,18 +279,20 @@ func show():
 		if client != null and is_instance_valid(client) and client.connected and !Network.direct_connect:
 			_finish_relay_browse()
 		else:
-			Network.stop_multiplayer()
-			Network.setup_relay_multiplayer(get_server_address())
-			host_button.disabled = true
-			join_button.disabled = true
-			$"%ConnectingLabel".show()
-			client = Network.multiplayer_client
+			client = _begin_relay_connect()
 			if not is_instance_valid(client):
-				$"%ConnectingLabel".hide()
-				host_button.disabled = false
+				_on_relay_connect_failed()
 				return
-			yield(client, "connection_succeeded")
+			var deadline = OS.get_ticks_msec() + int(relay_connect_timeout * 1000.0)
+			while is_instance_valid(client) and !client.connected and !client._ended and Network.multiplayer_client == client and OS.get_ticks_msec() < deadline:
+				if !showing:
+					return
+				yield(get_tree().create_timer(0.1), "timeout")
 			if !showing:
+				return
+			if not is_instance_valid(client) or Network.multiplayer_client != client or !client.connected:
+				if Network.multiplayer_client == client:
+					_on_relay_connect_failed()
 				return
 			_finish_relay_browse()
 	else:
@@ -315,6 +325,52 @@ func show():
 
 	name_edit.editable = true
 	call_deferred("_update_panel_heights")
+
+func _begin_relay_connect():
+	Network.stop_multiplayer()
+	Network.setup_relay_multiplayer(get_server_address())
+	host_button.disabled = true
+	join_button.disabled = true
+	$"%ConnectingLabel".show()
+	return Network.multiplayer_client
+
+func _on_relay_connect_failed():
+	$"%ConnectingLabel".hide()
+	host_button.disabled = false
+	join_button.disabled = false
+	_on_room_code_edit_text_changed($"%RoomCodeEdit".text)
+	Network.stop_multiplayer()
+	_set_error("Connection failed.")
+
+func _relay_client_connected() -> bool:
+	return !Network.direct_connect and Network.multiplayer_client != null and is_instance_valid(Network.multiplayer_client) and Network.multiplayer_client.connected
+
+func _reconnect_relay():
+	host_button.disabled = true
+	join_button.disabled = true
+	yield(get_tree(), "idle_frame")
+	if !showing:
+		return false
+	var client = _begin_relay_connect()
+	if not is_instance_valid(client):
+		_on_relay_connect_failed()
+		return false
+	var deadline = OS.get_ticks_msec() + int(relay_connect_timeout * 1000.0)
+	while is_instance_valid(client) and !client.connected and !client._ended and Network.multiplayer_client == client and OS.get_ticks_msec() < deadline:
+		if !showing:
+			return false
+		yield(get_tree().create_timer(0.1), "timeout")
+	if !showing:
+		return false
+	if not is_instance_valid(client) or Network.multiplayer_client != client or !client.connected:
+		if Network.multiplayer_client == client:
+			_on_relay_connect_failed()
+		return false
+	$"%ConnectingLabel".hide()
+	host_button.disabled = false
+	join_button.disabled = false
+	_on_room_code_edit_text_changed($"%RoomCodeEdit".text)
+	return true
 
 func _finish_relay_browse():
 	$"%ConnectingLabel".hide()
@@ -364,6 +420,9 @@ func _on_host_pressed():
 		return
 	if !direct_connect and (Network.relay_host_pending or Network.relay_room_code != ""):
 		return
+	if !direct_connect and !_relay_client_connected():
+		if not yield(_reconnect_relay(), "completed"):
+			return
 
 	start_button.show()
 	start_button.disabled = true
@@ -419,6 +478,9 @@ func _on_join_pressed():
 		return
 	if !direct_connect and (Network.relay_join_pending or Network.relay_room_code != ""):
 		return
+	if !direct_connect and !_relay_client_connected():
+		if not yield(_reconnect_relay(), "completed"):
+			return
 	_set_error("")
 	host_button.disabled = true
 	join_button.disabled = true
@@ -495,6 +557,7 @@ func hide():
 	showing = false
 	$"%RefreshTimer".stop()
 	room_info_timer.stop()
+	$"%ConnectingLabel".hide()
 	$"%WrongVersionScreen".hide()
 	_hide_replay_challenge_ui()
 	if is_instance_valid(ready_button):
@@ -518,15 +581,15 @@ func leave_lobby():
 		if Network.multiplayer_active or Network.peer != null:
 			Network.stop_multiplayer()
 	else:
-		Network.cancel_spectate_request()
 		if Network.relay_replay_challenge_pending:
 			Network.decline_relay_replay_challenge()
 		else:
 			Network.cancel_relay_replay_challenge()
-		if Network.relay_spectating:
+		if Network.relay_spectating or Network.relay_spectate_pending:
 			Network.end_spectate()
 		elif current_room_code != "" or Network.relay_room_code != "":
 			Network.leave_match()
+		Network.cancel_spectate_request()
 		Network.clear_relay_room_state()
 		if Network.multiplayer_active or Network.multiplayer_client != null:
 			Network.stop_multiplayer()
@@ -569,6 +632,7 @@ func _enter_room_view(code, spectating=false):
 	resume_spectate = false
 	code = str(code).strip_edges().to_upper()
 	current_room_code = code
+	$"%ConnectingLabel".hide()
 	_hide_browse_ui()
 	$"%RefreshTimer".stop()
 	$"%MatchListContainer".hide()
@@ -1163,7 +1227,7 @@ func _on_leave_room_pressed():
 		Network.decline_relay_replay_challenge()
 	else:
 		Network.cancel_relay_replay_challenge()
-	if Network.relay_spectating:
+	if Network.relay_spectating or Network.relay_spectate_pending:
 		Network.end_spectate()
 	else:
 		Network.leave_match()
@@ -1223,6 +1287,7 @@ func _on_multiplayer_stopped():
 
 func _return_to_lobby_browse():
 	Network.cancel_spectate_request()
+	$"%ConnectingLabel".hide()
 	resume_spectate = false
 	current_room_code = ""
 	room_code_prefix = "Room: "
@@ -1622,6 +1687,9 @@ func _on_spectate_pressed(match_code):
 	if name_edit.text == "":
 		_flash_invalid_name()
 		return
+	if !direct_connect and !_relay_client_connected():
+		if not yield(_reconnect_relay(), "completed"):
+			return
 	_set_error("")
 	Network.player_name = ProfanityFilter.filter(name_edit.text)
 	Network.request_spectate(match_code)
@@ -1657,14 +1725,14 @@ func _on_back_button_pressed():
 				Network.decline_relay_replay_challenge()
 			else:
 				Network.cancel_relay_replay_challenge()
-			if Network.relay_spectating:
+			if Network.relay_spectating or Network.relay_spectate_pending:
 				Network.end_spectate()
 			elif current_room_code != "" or Network.relay_room_code != "":
 				Network.leave_match()
 			Network.clear_relay_room_state()
 		_return_to_lobby_browse()
 		return
-	if Network.relay_spectating:
+	if Network.relay_spectating or Network.relay_spectate_pending:
 		Network.end_spectate()
 	Network.cancel_spectate_request()
 	if direct_connect:
@@ -1707,15 +1775,17 @@ func _on_connection_success():
 func _on_connection_failed():
 	if !showing:
 		return
-	host_button.disabled = false
-	join_button.disabled = false
 	if direct_connect:
+		host_button.disabled = false
+		join_button.disabled = false
 		Network.lan_room_active = false
 		Network.lan_room_name = ""
 		Network.lan_room_address = ""
 		Network.lan_room_port = 0
 		Network.stop_multiplayer()
-	_set_error("Connection failed.")
+		_set_error("Connection failed.")
+		return
+	_on_relay_connect_failed()
 
 func refresh_lobby():
 	if !showing:
