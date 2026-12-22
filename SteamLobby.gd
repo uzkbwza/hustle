@@ -267,8 +267,7 @@ func cancel_replay_challenge_pick():
 	if not choosing_replay_challenge:
 		return
 	choosing_replay_challenge = false
-	if OPPONENT_ID == 0 and CHALLENGER_STEAM_ID == 0 and not SPECTATING:
-		Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
+	_reset_status_if_free()
 	_promote_pending_challenge()
 
 func on_match_started():
@@ -291,7 +290,7 @@ func accept_challenge():
 	_send_P2P_Packet(steam_id, {
 		"challenge_accepted": SteamHustle.STEAM_ID
 	})
-	CHALLENGER_STEAM_ID = 0
+	_reset_incoming_challenge()
 	_setup_game_vs(OPPONENT_ID)
 
 func authenticate_with(steam_id):
@@ -306,8 +305,8 @@ func authenticate_with(steam_id):
 func decline_challenge():
 	var steam_id = CHALLENGER_STEAM_ID
 	_send_P2P_Packet(steam_id, {"challenge_declined": SteamHustle.STEAM_ID})
+	_reset_incoming_challenge()
 	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
-	CHALLENGER_STEAM_ID = 0
 	_promote_pending_challenge()
 
 func quit_match():
@@ -395,6 +394,10 @@ func leave_Lobby() -> void:
 		# Reset so a rejoin re-emits the member list (the signature would
 		# otherwise still match the old lobby and suppress the first rebuild).
 		_last_member_signature = ""
+	pending_challenges.clear()
+	choosing_replay_challenge = false
+	_reset_incoming_challenge()
+	_reset_outgoing_challenge()
 	if TICKET:
 		Steam.cancelAuthTicket(TICKET['id'])
 		TICKET = {}
@@ -499,11 +502,12 @@ func update_spectator_tick(tick):
 
 func cancel_challenge():
 	print("cancelling challenge")
-	if CHALLENGING_STEAM_ID != 0:
+	var had_outgoing = CHALLENGING_STEAM_ID != 0
+	if had_outgoing:
 		_send_P2P_Packet(CHALLENGING_STEAM_ID, {"challenge_cancelled": SteamHustle.STEAM_ID})
-	CHALLENGING_STEAM_ID = 0
-	OPPONENT_ID = 0
-	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
+		_reset_outgoing_challenge()
+		if LOBBY_ID != 0 and not SPECTATING:
+			Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
 	_promote_pending_challenge()
 
 func _receive_challenge(steam_id, match_settings):
@@ -586,6 +590,29 @@ func _clear_pending_challenges():
 		_send_P2P_Packet(pending.sender, {"player_busy": null})
 	pending_challenges.clear()
 
+func _reset_incoming_challenge() -> void:
+	CHALLENGER_STEAM_ID = 0
+	CHALLENGER_MATCH_SETTINGS = {}
+	REPLAY_FULL_DATA = null
+	REPLAY_CHALLENGER_SIDE = 0
+	remote_replay_mods_loaded = false
+
+func _reset_outgoing_challenge() -> void:
+	CHALLENGING_STEAM_ID = 0
+	OPPONENT_ID = 0
+	PLAYER_SIDE = 1
+	SETTINGS_LOCKED = false
+	REPLAY_FULL_DATA = null
+	REPLAY_CHALLENGER_SIDE = 0
+	remote_replay_mods_loaded = false
+
+func _reset_status_if_free() -> void:
+	if LOBBY_ID == 0:
+		return
+	if OPPONENT_ID != 0 or CHALLENGING_STEAM_ID != 0 or CHALLENGER_STEAM_ID != 0 or choosing_replay_challenge or SPECTATING:
+		return
+	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
+
 func accept_replay_challenge():
 	_clear_pending_challenges()
 	var steam_id = CHALLENGER_STEAM_ID
@@ -599,15 +626,15 @@ func accept_replay_challenge():
 		"replay_challenge_accepted": SteamHustle.STEAM_ID,
 	})
 	CHALLENGER_STEAM_ID = 0
+	CHALLENGER_MATCH_SETTINGS = {}
+	REPLAY_CHALLENGER_SIDE = 0
 	_setup_replay_game_vs(OPPONENT_ID)
 
 func decline_replay_challenge():
 	var steam_id = CHALLENGER_STEAM_ID
 	_send_P2P_Packet(steam_id, {"replay_challenge_declined": SteamHustle.STEAM_ID})
 	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
-	CHALLENGER_STEAM_ID = 0
-	REPLAY_FULL_DATA = null
-	REPLAY_CHALLENGER_SIDE = 0
+	_reset_incoming_challenge()
 	_promote_pending_challenge()
 
 func signal_replay_mods_loaded():
@@ -623,14 +650,14 @@ func decline_replay_challenge_with_reason(reason, detail=null):
 		"replay_decline_detail": detail,
 	})
 	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
-	CHALLENGER_STEAM_ID = 0
-	REPLAY_FULL_DATA = null
-	REPLAY_CHALLENGER_SIDE = 0
+	_reset_incoming_challenge()
 	_promote_pending_challenge()
 
 func _on_opponent_replay_challenge_accepted(steam_id):
 	Steam.setLobbyMemberData(SteamLobby.LOBBY_ID, "player_id", str(PLAYER_SIDE))
 	_setup_replay_game_vs(steam_id)
+	CHALLENGING_STEAM_ID = 0
+	REPLAY_CHALLENGER_SIDE = 0
 
 func _setup_replay_game_vs(steam_id):
 	print("registering players for replay challenge")
@@ -642,16 +669,14 @@ func _setup_replay_game_vs(steam_id):
 	Steam.setLobbyMemberData(LOBBY_ID, "opponent_id", str(OPPONENT_ID))
 	_set_active_match(OPPONENT_ID, PLAYER_SIDE)
 	Network.assign_players_for_replay_challenge(REPLAY_FULL_DATA)
+	REPLAY_FULL_DATA = null
 
 func _on_challenge_declined(member_id):
 	if member_id != CHALLENGING_STEAM_ID:
 		return
-	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
+	_reset_outgoing_challenge()
 	emit_signal("challenge_declined")
-	SETTINGS_LOCKED = false
-	CHALLENGING_STEAM_ID = 0
-	OPPONENT_ID = 0
-	PLAYER_SIDE = 0
+	Steam.setLobbyMemberData(LOBBY_ID, "status", _idle_status())
 	_promote_pending_challenge()
 
 func _on_Lobby_Match_List(lobbies: Array) -> void:
@@ -691,6 +716,9 @@ func _read_All_P2P_Packets(read_count: int = 0):
 func _on_opponent_challenge_accepted(steam_id):
 	PLAYER_SIDE = 1
 	Steam.setLobbyMemberData(SteamLobby.LOBBY_ID, "player_id", "1")
+	CHALLENGING_STEAM_ID = 0
+	REPLAY_FULL_DATA = null
+	REPLAY_CHALLENGER_SIDE = 0
 	_setup_game_vs(steam_id)
 
 func _read_P2P_Packet():
@@ -850,8 +878,9 @@ func _read_P2P_Packet():
 		
 		if readable.has("challenge_cancelled"):
 			if PACKET_SENDER == CHALLENGER_STEAM_ID:
+				_reset_incoming_challenge()
 				emit_signal("challenger_cancelled")
-				CHALLENGER_STEAM_ID = 0
+				_reset_status_if_free()
 				_promote_pending_challenge()
 			else:
 				_remove_pending_challenge(PACKET_SENDER)
@@ -1305,6 +1334,11 @@ func _on_Lobby_Joined(lobby_id: int, _permissions: int, _locked: bool, response:
 		Network.start_steam_mp()
 		# Set this lobby ID as your lobby ID
 		LOBBY_ID = lobby_id
+		_reset_incoming_challenge()
+		_reset_outgoing_challenge()
+		pending_challenges.clear()
+		choosing_replay_challenge = false
+		_clear_match_session()
 		# Joining an existing lobby — Steam hasn't pushed the data yet, so any
 		# getLobbyData read here would be misleadingly empty. Flips to true on
 		# the first _on_Lobby_Data_Update.
@@ -1937,6 +1971,20 @@ func _user_left_lobby(steam_id):
 	CLIENT_TICKETS.erase(steam_id)
 	AUTH_USERS.erase(steam_id)
 	Steam.endAuthSession(steam_id)
+	_remove_pending_challenge(steam_id)
+	var incoming_left = CHALLENGER_STEAM_ID != 0 and CHALLENGER_STEAM_ID == steam_id
+	var outgoing_left = CHALLENGING_STEAM_ID != 0 and CHALLENGING_STEAM_ID == steam_id
+	if incoming_left:
+		_reset_incoming_challenge()
+	if outgoing_left:
+		_reset_outgoing_challenge()
+	if incoming_left:
+		emit_signal("challenger_cancelled")
+	if outgoing_left:
+		emit_signal("challenge_declined")
+	if incoming_left or outgoing_left:
+		_reset_status_if_free()
+		_promote_pending_challenge()
 	Network.player_disconnected(steam_id)
 	pass
 
