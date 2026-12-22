@@ -1292,9 +1292,6 @@ func _return_to_lobby_browse():
 	current_room_code = ""
 	room_code_prefix = "Room: "
 	pending_lan_room_name = ""
-	match_list = []
-	for child in $"%MatchListContainer".get_children():
-		child.queue_free()
 	$"%CodeSearch".clear()
 	if direct_connect:
 		Network.stop_lan_hosting()
@@ -1311,7 +1308,6 @@ func _return_to_lobby_browse():
 		room_lobby.hide()
 	show_match_list = true
 	match_list_request_in_flight = false
-	_last_match_list_signature = ""
 	name_edit.editable = true
 	name_edit.show()
 	join_button.show()
@@ -1599,6 +1595,7 @@ func _on_filter_refresh_pressed():
 		Network.refresh_lan_rooms()
 		_refresh_lan_rows(Network.get_lan_rooms())
 	else:
+		match_list_request_in_flight = false
 		refresh_match_list()
 
 func _on_filter_search_pressed():
