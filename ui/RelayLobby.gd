@@ -669,10 +669,7 @@ func _enter_room_view(code, spectating=false):
 	$"%NetworkStartButton".hide()
 	$"%BackButton".hide()
 	if is_instance_valid(room_chat_history):
-		room_chat_history.clear()
-		for entry in Network.relay_room_chat_history:
-			if entry is Dictionary:
-				_render_room_chat(entry.get("name", ""), entry.get("message", ""), entry.get("color", ""))
+		_render_room_chat_history(Network.relay_room_chat_history)
 		if is_instance_valid(room_chat_edit):
 			room_chat_edit.clear()
 	Network.request_room_info(code)
@@ -729,10 +726,7 @@ func _enter_lan_room_view():
 	if is_instance_valid(resume_spectate_button):
 		resume_spectate_button.hide()
 	if is_instance_valid(room_chat_history):
-		room_chat_history.clear()
-		for entry in Network.relay_room_chat_history:
-			if entry is Dictionary:
-				_render_room_chat(entry.get("name", ""), entry.get("message", ""), entry.get("color", ""))
+		_render_room_chat_history(Network.relay_room_chat_history)
 	if is_instance_valid(room_chat_edit):
 		room_chat_edit.clear()
 	_update_lan_room_info()
@@ -842,19 +836,26 @@ func _submit_room_chat(text):
 	room_chat_edit.clear()
 
 func _on_room_chat_received(sender_name, message):
+	if !showing:
+		return
 	_render_room_chat(sender_name, message)
 	_scroll_room_chat_to_bottom()
 
 func _on_room_chat_history_received(history):
+	if !showing or !is_instance_valid(room_chat_history):
+		return
+	_render_room_chat_history(history)
+	_scroll_room_chat_to_bottom()
+
+func _render_room_chat_history(history):
 	if !is_instance_valid(room_chat_history):
 		return
 	room_chat_history.clear()
+	if !(history is Array):
+		return
 	for entry in history:
-		if entry is Array and entry.size() >= 3:
-			_render_room_chat(entry[0], entry[2], entry[1])
-		elif entry is Array and entry.size() >= 2:
-			_render_room_chat(entry[0], entry[1])
-	_scroll_room_chat_to_bottom()
+		if entry is Dictionary:
+			_render_room_chat(entry.get("name", ""), entry.get("message", ""), entry.get("color", ""))
 
 func _render_room_chat(sender_name, message, color=""):
 	if !is_instance_valid(room_chat_history):
