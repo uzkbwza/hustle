@@ -4,11 +4,14 @@ signal challenge_pressed()
 signal replay_challenge_pressed(member)
 signal avatar_loaded()
 
+const AVATAR_MEDIUM := 2
+
 #const MEMBER_MIN_SIZE = 30
 #const OWNER_MIN_SIZE = 44
 onready var owner_actions = $OwnerActions
 
 var member
+var _steam_native = null
 
 # Avatar hover overlay + state so the border can stay shown while the
 # user-actions popup is open even if the mouse moves off the icon.
@@ -22,7 +25,10 @@ var _avatar_mouse_over := false
 var _last_self_button_status := ""
 
 func _ready():
-	Steam.connect("avatar_loaded", self, "_loaded_Avatar")
+	if Engine.has_singleton("Steam"):
+		_steam_native = Engine.get_singleton("Steam")
+		if _steam_native != null:
+			_steam_native.connect("avatar_loaded", self, "_loaded_Avatar")
 	$"%ChallengeButton".connect("pressed", self, "on_challenge_pressed")
 	$"%ReplayChallengeButton".connect("pressed", self, "on_replay_challenge_pressed")
 	# Make the avatar clickable so the lobby owner can right- or left-click
@@ -134,7 +140,8 @@ func update_member(member):
 
 func _request_avatar(steam_id):
 	_avatar_steam_id = steam_id
-	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, steam_id)
+	if _steam_native != null:
+		_steam_native.getPlayerAvatar(AVATAR_MEDIUM, steam_id)
 
 # Re-render the self row's status button from the current Steam member data.
 # Called from init() and from lobby_data_update (e.g. after returning from
@@ -276,7 +283,10 @@ func _format_status_label(steam_id, status) -> String:
 #	owner_actions.visible = lobby_owner
 
 func update_avatar():
-	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
+	if member == null or _steam_native == null:
+		return false
+	_steam_native.getPlayerAvatar(AVATAR_MEDIUM, member.steam_id)
+	return true
 
 func on_challenge_pressed():
 	if member == null:
@@ -297,7 +307,7 @@ func on_replay_challenge_pressed():
 		emit_signal("replay_challenge_pressed", member)
 
 func _loaded_Avatar(id: int, size: int, buffer: PoolByteArray) -> void:
-	if id != member.steam_id:
+	if member == null or id != member.steam_id:
 		return
 	print("Avatar for user: "+str(id))
 	print("Size: "+str(size))
