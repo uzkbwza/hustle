@@ -65,17 +65,9 @@ func _ready():
 	# border until the next mouse_entered/exited.
 	SteamLobby.connect("lobby_user_popup_hidden", self, "_on_lobby_user_popup_hidden")
 
-var _avatar_steam_id = 0
-
 func init(member):
-	self.member = member
-	_request_avatar(member.steam_id)
-	update_member(member)
-
-func update_member(member):
-	self.member = member
-	if _avatar_steam_id != member.steam_id:
-		_request_avatar(member.steam_id)
+#	if $"%AvatarIcon".texture == null:
+	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, member.steam_id)
 	$"%Username".text = member.steam_name
 	$"%Username".hint_tooltip = str(member.steam_name)
 	_refresh_block_mute_prefix(member.steam_id)
@@ -86,12 +78,12 @@ func update_member(member):
 		$"%Username".add_color_override("font_color", custom)
 	else:
 		$"%Username".remove_color_override("font_color")
+	self.member = member
 	$"%OwnerIcon".visible = false
 	$"%ChallengeButton".hide()
 	$"%ReplayChallengeButton".hide()
 	$"%ChallengeButton".disabled = false
 	$"%ChallengeButton".text = "challenge"
-	$"%ChallengeButton".margin_right = 76
 	if Steam.getLobbyOwner(SteamLobby.LOBBY_ID) == member.steam_id:
 		$"%OwnerIcon".visible = true
 	var status = Steam.getLobbyMemberData(SteamLobby.LOBBY_ID, member.steam_id, "status")
@@ -131,10 +123,6 @@ func update_member(member):
 		# repaint instead of letting the idempotence check keep a stale label.
 		_last_self_button_status = ""
 		_refresh_self_button()
-
-func _request_avatar(steam_id):
-	_avatar_steam_id = steam_id
-	Steam.getPlayerAvatar(Steam.AVATAR_MEDIUM, steam_id)
 
 # Re-render the self row's status button from the current Steam member data.
 # Called from init() and from lobby_data_update (e.g. after returning from
@@ -256,7 +244,7 @@ func _on_user_block_state_changed(_steam_id=null):
 	# scratch, including the blocked override. Per-row signal so this fires
 	# even when nothing else in the lobby changed.
 	if member != null:
-		update_member(member)
+		init(member)
 
 func _format_status_label(steam_id, status) -> String:
 	if status == "fighting":

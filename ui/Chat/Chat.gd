@@ -297,8 +297,7 @@ func _append_chat_line(container, node):
 
 func _relay_chat_line(sender_name: String, message: String, name_color: String = "") -> RichTextLabel:
 	var color = name_color if name_color != "" else _color_for_name(sender_name)
-	var safe_color = ProfanityFilter.sanitize_color_hex(str(color))
-	var text = "<[color=#%s]%s[/color]> %s" % [safe_color, ProfanityFilter.display_text(sender_name), ProfanityFilter.display_text(message)]
+	var text = ProfanityFilter.filter(("<[color=#%s]" % [color]) + sender_name + "[/color]> " + message)
 	var node = RichTextLabel.new()
 	node.bbcode_enabled = true
 	node.append_bbcode(text)
@@ -419,7 +418,7 @@ func is_muted():
 func on_chat_message_received(player_id: int, message: String):
 	var color = _color_for_player_id(player_id)
 #	print("here")
-	var text = "<[color=#%s]%s[/color]> %s" % [ProfanityFilter.sanitize_color_hex(str(color)), ProfanityFilter.display_text(Network.pid_to_username(player_id)), ProfanityFilter.display_text(message)]
+	var text = ProfanityFilter.filter(("<[color=#%s]" % [color]) + Network.pid_to_username(player_id) + "[/color]> " + message)
 	var node = RichTextLabel.new()
 	node.bbcode_enabled = true
 	node.append_bbcode(text)
@@ -483,7 +482,7 @@ func _on_game_error(what):
 		return
 	var node = RichTextLabel.new()
 	node.bbcode_enabled = true
-	node.append_bbcode("[color=#ff8866]:: " + ProfanityFilter.display_text(what) + "[/color]")
+	node.append_bbcode("[color=#ff8866]:: " + ProfanityFilter.filter(str(what)) + "[/color]")
 	node.fit_content_height = true
 	_append_chat_line(_container_for(_active_category()), node)
 
@@ -493,7 +492,7 @@ func god_message(message: String):
 	# "mute button doesn't work" complaint was actually pointing at.
 	play_chat_sound()
 	var node = RichTextLabel.new()
-	var text = ":: " + ProfanityFilter.display_text(message)
+	var text = ProfanityFilter.filter(":: " + message)
 	node.bbcode_enabled = true
 	node.append_bbcode(text)
 	node.fit_content_height = true
@@ -704,7 +703,7 @@ func _post_spectator_event(text, color_hex: String = "888888"):
 		return
 	var node = RichTextLabel.new()
 	node.bbcode_enabled = true
-	node.append_bbcode("[color=#" + ProfanityFilter.sanitize_color_hex(str(color_hex), "888888") + "]" + ProfanityFilter.display_text(text) + "[/color]")
+	node.append_bbcode("[color=#" + color_hex + "]" + ProfanityFilter.filter(text) + "[/color]")
 	node.fit_content_height = true
 	_append_chat_line(match_container, node)
 	# Spectator events live in the match scrollback, so the match tab is the
@@ -784,9 +783,8 @@ func _render_steam_message(steam_id: int, message: String, category: String, sil
 	# Wrap the name in a [url=steam_id] so meta_clicked fires with the id.
 	# bbcode escaping isn't a real concern here — steam names go through the
 	# profanity filter and the steam_id is numeric.
-	var safe_color = ProfanityFilter.sanitize_color_hex(str(color))
-	var name_bbcode = "[url=%d][color=#%s]%s[/color][/url]" % [steam_id, safe_color, ProfanityFilter.display_text(steam_name)]
-	var text = "<" + name_bbcode + "> " + ProfanityFilter.display_text(message)
+	var name_bbcode = "[url=%d][color=#%s]%s[/color][/url]" % [steam_id, color, steam_name]
+	var text = ProfanityFilter.filter("<" + name_bbcode + "> " + message)
 	var node = RichTextLabel.new()
 	node.bbcode_enabled = true
 	# RichTextLabel underlines [url] content by default; the click affordance
@@ -1067,8 +1065,8 @@ func _show_style_save_prompt(target_player_id, requester_id, requester_name, sty
 	label.fit_content_height = true
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var display_name = style_name if style_name != "" else "your style"
-	var safe_requester = ProfanityFilter.display_text(requester_name)
-	var safe_style = ProfanityFilter.display_text(display_name)
+	var safe_requester = ProfanityFilter.filter(requester_name)
+	var safe_style = ProfanityFilter.filter(display_name)
 	label.append_bbcode(":: " + safe_requester + " wants to save your style, \"" + safe_style + "\"")
 	wrapper.add_child(label)
 	var button_row = HBoxContainer.new()
