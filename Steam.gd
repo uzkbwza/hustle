@@ -2303,7 +2303,15 @@ const RELAY_SIGNALS := {
 var _native = null
 var _native_methods = {}
 var _init_result = null
-var _pending_avatar_sizes = {}
+const AVATAR_DEFAULT_SIG := 651708988
+const AVATAR_RETRY_INTERVAL_MS := 250
+const AVATAR_RETRY_MAX_INTERVAL_MS := 1000
+const AVATAR_RETRY_TIMEOUT_MS := 8000
+const AVATAR_STATE_REAL := 1
+const AVATAR_STATE_DEFAULT := 2
+var _avatar_requests = {}
+var _avatar_states = {}
+var _avatar_state_order = []
 
 
 func _init() -> void:
@@ -2387,18 +2395,56 @@ func _relay1(a, signal_name) -> void:
 
 
 func _relay2(a, b, signal_name) -> void:
-	if signal_name == "persona_state_change" and _pending_avatar_sizes.has(a):
-		_forward("getPlayerAvatar", [_pending_avatar_sizes[a], a])
+	if signal_name == "persona_state_change" and _avatar_requests.has(a):
+		var req = _avatar_requests[a]
+		req["next_retry"] = OS.get_ticks_msec() + int(req["interval"])
+		_avatar_requests[a] = req
+		_forward("getPlayerAvatar", [int(req["size"]), a])
 	emit_signal(signal_name, a, b)
 
 
 func _relay3(a, b, c, signal_name) -> void:
 	if signal_name == "avatar_loaded":
-		_pending_avatar_sizes.erase(a)
+		if _is_default_avatar(b, c):
+			var state = int(_avatar_states.get(a, 0))
+			if state == AVATAR_STATE_REAL:
+				return
+			if _avatar_requests.has(a):
+				var req = _avatar_requests[a]
+				var should_emit = bool(req.get("force_emit", false)) or not bool(req["placeholder_sent"])
+				if should_emit:
+					req["placeholder_sent"] = true
+					req["force_emit"] = false
+					_avatar_requests[a] = req
+					emit_signal(signal_name, a, b, c)
+				return
+			if state == AVATAR_STATE_DEFAULT:
+				emit_signal(signal_name, a, b, c)
+				return
+			var now = OS.get_ticks_msec()
+			_avatar_requests[a] = {
+				"size": int(b),
+				"next_retry": now + AVATAR_RETRY_INTERVAL_MS,
+				"interval": AVATAR_RETRY_INTERVAL_MS,
+				"deadline": now + AVATAR_RETRY_TIMEOUT_MS,
+				"placeholder_sent": true,
+				"force_emit": false,
+			}
+			emit_signal(signal_name, a, b, c)
+			return
+		_mark_avatar_state(a, AVATAR_STATE_REAL)
+		_avatar_requests.erase(a)
+		emit_signal(signal_name, a, b, c)
+		return
 	emit_signal(signal_name, a, b, c)
 
 
 func _relay4(a, b, c, d, signal_name) -> void:
+	if signal_name == "avatar_image_loaded" and _avatar_requests.has(a):
+		var req = _avatar_requests[a]
+		req["next_retry"] = OS.get_ticks_msec() + int(req["interval"])
+		_avatar_requests[a] = req
+		_forward("getPlayerAvatar", [int(req["size"]), a])
 	emit_signal(signal_name, a, b, c, d)
 
 
@@ -2446,10 +2492,62 @@ func getFriendPersonaName(steam_id: int):
 
 func getPlayerAvatar(size: int = 2, steam_id: int = 0):
 	if steam_id != 0:
-		var info_ready = _forward("requestUserInformation", [steam_id, false], true)
-		if info_ready == false:
-			_pending_avatar_sizes[steam_id] = size
+		_forward("requestUserInformation", [steam_id, false], true)
+		var state = int(_avatar_states.get(steam_id, 0))
+		if state != AVATAR_STATE_REAL and state != AVATAR_STATE_DEFAULT:
+			if _avatar_requests.has(steam_id):
+				var req = _avatar_requests[steam_id]
+				req["size"] = size
+				req["force_emit"] = true
+				_avatar_requests[steam_id] = req
+			else:
+				var now = OS.get_ticks_msec()
+				_avatar_requests[steam_id] = {
+					"size": size,
+					"next_retry": now + AVATAR_RETRY_INTERVAL_MS,
+					"interval": AVATAR_RETRY_INTERVAL_MS,
+					"deadline": now + AVATAR_RETRY_TIMEOUT_MS,
+					"placeholder_sent": false,
+					"force_emit": true,
+				}
 	_forward("getPlayerAvatar", [size, steam_id])
+
+
+func _is_default_avatar(size, data) -> bool:
+	if int(size) != 64 or not (data is PoolByteArray) or data.size() != 16384:
+		return false
+	var sig = 0
+	for i in range(0, data.size(), 257):
+		sig = (sig * 131 + int(data[i])) % 1000000007
+	return sig == AVATAR_DEFAULT_SIG
+
+
+func _mark_avatar_state(steam_id: int, state: int) -> void:
+	if _avatar_states.has(steam_id):
+		_avatar_state_order.erase(steam_id)
+	_avatar_states[steam_id] = state
+	_avatar_state_order.append(steam_id)
+	while _avatar_state_order.size() > 256:
+		var old_id = _avatar_state_order.pop_front()
+		_avatar_states.erase(old_id)
+
+
+func _process(_delta) -> void:
+	if _avatar_requests.empty():
+		return
+	var now = OS.get_ticks_msec()
+	for steam_id in _avatar_requests.keys():
+		var req = _avatar_requests[steam_id]
+		if now >= int(req["deadline"]):
+			if int(_avatar_states.get(steam_id, 0)) != AVATAR_STATE_REAL:
+				_mark_avatar_state(steam_id, AVATAR_STATE_DEFAULT)
+			_avatar_requests.erase(steam_id)
+			continue
+		if now >= int(req["next_retry"]):
+			req["next_retry"] = now + int(req["interval"])
+			req["interval"] = min(int(req["interval"]) * 2, AVATAR_RETRY_MAX_INTERVAL_MS)
+			_avatar_requests[steam_id] = req
+			_forward("getPlayerAvatar", [int(req["size"]), steam_id])
 
 
 func getLobbyData(lobby_id, key: String):
